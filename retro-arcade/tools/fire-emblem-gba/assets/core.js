@@ -146,19 +146,10 @@
       hostCallbacks = host || {};
 
       // 准备离屏/主画布
-      if (!canvas && typeof document !== 'undefined') {
-        canvas = document.getElementById('screen');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.id = 'screen';
-          canvas.width = 240;
-          canvas.height = 160;
-          canvas.style.display = 'none';
-          document.body.appendChild(canvas);
-        } else {
-          canvas.width = 240;
-          canvas.height = 160;
-        }
+      if (!canvas && typeof document !== 'undefined' && document.createElement) {
+        canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 160;
       }
 
       // 实例化 GBA 引擎
@@ -221,10 +212,16 @@
         return;
       }
 
-      // 开机秒开穿透：执行轻量预热步进，直达全彩标题画面
+      // 开机秒开穿透：执行轻量预热 + START 脉冲跳过版权黑屏，直达全彩标题画面
       try {
-        for (var f = 0; f < 120; f++) {
+        for (var f = 0; f < 130; f++) {
           gba.step();
+        }
+        if (gba.keypad) {
+          gba.keypad.currentDown = 0x03FF & ~(1 << 3);
+          for (var p = 0; p < 12; p++) gba.step();
+          gba.keypad.currentDown = 0x03FF;
+          for (var w = 0; w < 35; w++) gba.step();
         }
       } catch (errStep) {
         console.warn('开机预热轻微异常:', errStep);
@@ -267,8 +264,14 @@
         if (gba.keypad) {
           gba.keypad.currentDown = 0x03FF;
         }
-        for (var f = 0; f < 120; f++) {
+        for (var f = 0; f < 130; f++) {
           gba.step();
+        }
+        if (gba.keypad) {
+          gba.keypad.currentDown = 0x03FF & ~(1 << 3);
+          for (var p = 0; p < 12; p++) gba.step();
+          gba.keypad.currentDown = 0x03FF;
+          for (var w = 0; w < 35; w++) gba.step();
         }
         console.log('火焰之纹章：封印之剑 一键复位重启成功');
       } catch (e) {

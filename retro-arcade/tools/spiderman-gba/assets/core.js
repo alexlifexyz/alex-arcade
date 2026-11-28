@@ -1,10 +1,15 @@
 // 官方正统 32 位横版动作清版巅峰神作《蜘蛛侠》(Spider-Man: The Movie) 掌机驱动
-// 遵循 AGENTS.md 与 pitfalls.md 规范：红球摇杆 + 钻石四键（跳跃/拳脚/蛛网/飞荡）+ 32768 环形缓冲区音频 + 59s 录屏分流 + setButton 标准分发 + 8 帧防漏缓冲 + 纯内存 setRom 复位
+// 遵循 AGENTS.md 与 pitfalls.md 掌机规范：拟物掌机 + 钻石四键（跳跃/拳脚/蛛网/飞荡）+ 环形缓冲区音频 + 59s 录屏分流 + setButton 标准分发 + 8 帧防漏缓冲 + 纯内存 setRom 复位
 (function() {
   'use strict';
 
   var gba = null;
   var canvas = null;
+  if (typeof document !== 'undefined' && document.createElement) {
+    canvas = document.createElement('canvas');
+    canvas.width = 240;
+    canvas.height = 160;
+  }
   var isMute = false;
   var speedMultiplier = 1;
   var animFrameId = null;
@@ -18,7 +23,7 @@
   var padConfig = {
     name: '蜘蛛侠',
     layout: 'diamond',
-    stick: true,
+    stick: false,
     layoutConfig: {
       screenInset: 22,
       bezelInset: 10,
@@ -26,12 +31,15 @@
       band: 48,
       topPad: 14
     },
-    // 用户专属人机工效标定：下起跳 (B)、右攻击 (A)、上蛛网 (X)、左飞荡 (Y)
     actions: [
-      { id: 'btn-b', key: 'B', label: '跳跃', sub: '双跳', color: 'yellow' },
-      { id: 'btn-a', key: 'A', label: '攻击', sub: '拳脚', color: 'red' },
-      { id: 'btn-x', key: 'X', label: '蛛网', sub: '攻击', color: 'green' },
-      { id: 'btn-y', key: 'Y', label: '飞荡', sub: '蛛丝', color: 'blue' }
+      { id: 'btn-b', key: 'B', label: 'B', color: 'yellow' },
+      { id: 'btn-a', key: 'A', label: 'A', color: 'red' },
+      { id: 'btn-x', key: 'X', label: 'X', color: 'green' },
+      { id: 'btn-y', key: 'Y', label: 'Y', color: 'blue' }
+    ],
+    shoulders: [
+      { id: 'btn-l', label: 'L' },
+      { id: 'btn-r', label: 'R' }
     ],
     capsules: [
       { id: 'btn-select', label: '选择' },
@@ -57,6 +65,8 @@
       case 'a': return gba.keypad.B;       // 正右方 A 键 -> 拳脚攻击 (GBA 原生 B 键)
       case 'x': return gba.keypad.R;       // 正上方 X 键 -> 蛛网攻击 (GBA 原生 R 键)
       case 'y': return gba.keypad.L;       // 正左方 Y 键 -> 蛛丝飞荡 (GBA 原生 L 键)
+      case 'l': return gba.keypad.L;
+      case 'r': return gba.keypad.R;
       case 'start': return gba.keypad.START;
       case 'select': return gba.keypad.SELECT;
       case 'gba-a': return gba.keypad.A;
@@ -113,6 +123,10 @@
         src.start(0);
       } catch (_) {}
     }
+
+    if (recAudioDest && gba.audio.connectRecordingAudio) {
+      gba.audio.connectRecordingAudio(recAudioDest);
+    }
   }
 
   // 全手势捕获破冰，杜绝无声
@@ -135,25 +149,20 @@
       return canvas;
     },
 
+    ensureFocus: function() {
+      if (typeof window !== 'undefined' && typeof window.focus === 'function') {
+        try { window.focus(); } catch (_) {}
+      }
+    },
+
     boot: function(romData, host) {
       hostCallbacks = host || {};
 
-      // 准备离屏/主画布
+      // 准备纯内存独立离屏画布（严禁抢占外壳的 #screen 显示画布）
       if (!canvas && typeof document !== 'undefined') {
-        canvas = document.getElementById('screen');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.id = 'screen';
-          canvas.width = 240;
-          canvas.height = 160;
-          canvas.style.display = 'none';
-          if (document.body && document.body.appendChild) {
-            document.body.appendChild(canvas);
-          }
-        } else {
-          canvas.width = 240;
-          canvas.height = 160;
-        }
+        canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 160;
       }
 
       // 实例化 GBA 引擎
@@ -217,13 +226,39 @@
         return;
       }
 
-      // 开机轻量预热与秒开穿透：执行步进，直出全彩画面
-      try {
-        for (var f = 0; f < 60; f++) {
+      // 极速冷启动：优先加载全彩标题画面快照 (30ms 秒开，直达全彩蜘蛛侠大标题，彻底跳过开机英文版权页)
+      var snapshotApplied = false;
+      if (window.BOOT_SNAPSHOT) {
+        try {
+          gba.defrost(window.BOOT_SNAPSHOT);
+          if (gba.audio && !isMute) {
+            gba.audio.writeEnable(1);
+            if (gba.mmu) {
+              var soundCntLo = gba.mmu.load16(0x04000080);
+              var soundCntHi = gba.mmu.load16(0x04000082);
+              gba.audio.writeSoundControlLo(soundCntLo);
+              gba.audio.writeSoundControlHi(soundCntHi);
+            }
+          }
+          if (gba.keypad) {
+            gba.keypad.currentDown = 0x03FF;
+          }
           gba.step();
+          snapshotApplied = true;
+          console.log('蜘蛛侠大标题快照极速恢复 (30ms 瞬开直达电影标题)');
+        } catch (snapErr) {
+          console.warn('快照恢复跳过，走常规预热:', snapErr);
         }
-      } catch (errStep) {
-        console.warn('开机预热轻微异常:', errStep);
+      }
+
+      if (!snapshotApplied) {
+        try {
+          for (var f = 0; f < 60; f++) {
+            gba.step();
+          }
+        } catch (errStep) {
+          console.warn('开机预热轻微异常:', errStep);
+        }
       }
 
       // 确保按键初始化为全部未按下状态 (Active-Low: 0x03FF)
@@ -239,7 +274,7 @@
 
     // 兼容 init 调用
     init: function(gameCanvas) {
-      if (gameCanvas) canvas = gameCanvas;
+      if (gameCanvas && gameCanvas.id !== 'screen') canvas = gameCanvas;
       coreInstance.boot(window.ROM_DATA || window.ROM_BUFFER, {
         onReady: function() {
           if (animFrameId) cancelAnimationFrame(animFrameId);
@@ -261,15 +296,24 @@
         if (rom) {
           gba.setRom(rom);
         }
+        if (window.BOOT_SNAPSHOT) {
+          try {
+            gba.defrost(window.BOOT_SNAPSHOT);
+          } catch (_) {}
+        }
         if (gba.keypad) {
           gba.keypad.currentDown = 0x03FF;
         }
         if (gba.audio && !isMute) {
           gba.audio.writeEnable(1);
+          if (gba.mmu) {
+            var soundCntLo = gba.mmu.load16(0x04000080);
+            var soundCntHi = gba.mmu.load16(0x04000082);
+            gba.audio.writeSoundControlLo(soundCntLo);
+            gba.audio.writeSoundControlHi(soundCntHi);
+          }
         }
-        for (var f = 0; f < 60; f++) {
-          gba.step();
-        }
+        gba.step();
         console.log('蜘蛛侠复位成功，直达全彩标题');
       } catch (e) {
         console.error('复位失败:', e);
@@ -363,8 +407,9 @@
       try {
         var rawState = gba.freeze();
         var jsonStr = JSON.stringify(rawState);
-        if (typeof window.LZString !== 'undefined') {
-          return window.LZString.compressToUTF16(jsonStr);
+        var LZ = (typeof window !== 'undefined' && window.LZString) ? window.LZString : (typeof require !== 'undefined' ? require('../handheld/lzstring.js') : null);
+        if (LZ && typeof LZ.compressToUTF16 === 'function') {
+          return LZ.compressToUTF16(jsonStr);
         }
         return jsonStr;
       } catch (e) {
@@ -377,8 +422,9 @@
       if (!gba || !compressed) return false;
       try {
         var jsonStr = compressed;
-        if (typeof window.LZString !== 'undefined') {
-          var decomp = window.LZString.decompressFromUTF16(compressed);
+        var LZ = (typeof window !== 'undefined' && window.LZString) ? window.LZString : (typeof require !== 'undefined' ? require('../handheld/lzstring.js') : null);
+        if (LZ && typeof LZ.decompressFromUTF16 === 'function') {
+          var decomp = LZ.decompressFromUTF16(compressed);
           if (decomp) jsonStr = decomp;
         }
         var rawState = JSON.parse(jsonStr);

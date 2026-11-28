@@ -308,6 +308,69 @@
       btnSound.addEventListener("touchend", handleSound, { passive: false });
       btnSound.addEventListener("click", handleSound);
     }
+
+    initTetrisFollowNudge();
+  }
+
+  let tetrisNudgeShown = false;
+  function extractTetrisFollowStatus(res) {
+    if (!res) return -1;
+    if (typeof res.follow_status === "number") return res.follow_status;
+    if (typeof res.followStatus === "number") return res.followStatus;
+    if (res.data && typeof res.data.follow_status === "number") return res.data.follow_status;
+    return -1;
+  }
+
+  function syncTetrisFollowUI(followed) {
+    const cheatBtn = document.getElementById("btn-follow-author");
+    if (cheatBtn) cheatBtn.textContent = followed ? "已关注作者" : "关注作者 获取高分攻略";
+    const cardBtn = document.getElementById("tetris-fn-lb-btn");
+    if (cardBtn) cardBtn.textContent = followed ? "已关注" : "关注作者";
+  }
+
+  function queryTetrisFollowStatus(cb) {
+    if (cb) cb(-1);
+  }
+
+  function callTetrisFollowAuthor(cb) {
+    if (cb) cb(false);
+  }
+
+  function renderTetrisNudgeBar() {
+    return;
+  }
+
+  function maybeShowTetrisNudgeBar() {
+    return;
+  }
+
+  function initTetrisFollowNudge() {
+    if (document.head && typeof document.createElement === "function" && !document.getElementById("tetris-fn-style")) {
+      const st = document.createElement("style");
+      st.id = "tetris-fn-style";
+      st.textContent =
+        ".tetris-fn-card{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);display:flex;align-items:center;justify-content:space-between;}" +
+        ".tetris-fn-card .tfn-ci{flex:1;min-width:0;text-align:left;}" +
+        ".tetris-fn-card .tfn-ct{font:600 12.5px/1.3 PingFang SC,sans-serif;color:#fff;}" +
+        ".tetris-fn-card .tfn-cd{margin-top:2px;font:11px/1.35 PingFang SC,sans-serif;color:rgba(255,255,255,0.72);}";
+      document.head.appendChild(st);
+    }
+    const lbBody = typeof document.querySelector === "function" ? document.querySelector("#leaderboard-modal .leaderboard-body") : null;
+    if (lbBody && !document.getElementById("tetris-fn-lb-card")) {
+      const card = document.createElement("div");
+      card.id = "tetris-fn-lb-card";
+      card.className = "tetris-fn-card";
+      card.innerHTML =
+        '<div class="tfn-ci"><div class="tfn-ct">Alex 游戏百宝箱</div><div class="tfn-cd">点右上角「···」关注主页，发现更多经典小游戏</div></div>';
+      lbBody.appendChild(card);
+    }
+    const cheatBtn = document.getElementById("btn-follow-author");
+    if (cheatBtn) {
+      cheatBtn.textContent = "点右上角「···」关注主页";
+      bindFastClick(cheatBtn, function() {
+        if (window.GGEMU_TOAST) window.GGEMU_TOAST("点右上角「···」关注主页看更多新作");
+      });
+    }
   }
 
   // 刷新排行榜列表
@@ -409,6 +472,7 @@
     setTimeout(function() {
       showLeaderboard(finalScore);
     }, 700);
+    setTimeout(maybeShowTetrisNudgeBar, 1500);
   };
 
   // 页面加载完成后初始化

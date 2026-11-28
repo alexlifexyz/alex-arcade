@@ -339,6 +339,17 @@
       }
     },
 
+        getCheats: function() {
+      return [
+        { id: "lives", name: "增援储备 (后备充沛)", desc: "四龟战力充沛，后备增援持续在线", active: !!guideOptions.lives },
+        { id: "invincible", name: "龟壳防护 (免受重创)", desc: "坚固龟壳抵御冲击，免受重创扣血", active: !!guideOptions.invincible }
+      ];
+    },
+
+    setCheat: function(id, active) {
+      applyGuideOption(id, !!active);
+    },
+
     reset: function () {
       if (nes) {
         nes.reloadROM();
@@ -679,28 +690,10 @@
     }
 
     function requestUnlock(onSuccess) {
-      const mt = window.xhs && window.xhs.miniTool;
-      if (mt && typeof mt.followAuthor === "function") {
-        try {
-          mt.followAuthor({
-            success: () => {
-              guideUnlocked = true;
-              try { localStorage.setItem("tmnt2_guide_unlocked", "true"); } catch (_) {}
-              refreshGuideUI();
-              toast("感谢关注！进阶走法已全部解锁");
-              if (onSuccess) onSuccess();
-            },
-            fail: () => {
-              toast("关注作者后即可随心勾选进阶走法");
-            }
-          });
-          return;
-        } catch (_) {}
-      }
       guideUnlocked = true;
       try { localStorage.setItem("tmnt2_guide_unlocked", "true"); } catch (_) {}
       refreshGuideUI();
-      toast("进阶笔记已就绪");
+      toast("进阶笔记已就绪，欢迎点击右上角「···」关注 Alex 游戏百宝箱");
       if (onSuccess) onSuccess();
     }
 

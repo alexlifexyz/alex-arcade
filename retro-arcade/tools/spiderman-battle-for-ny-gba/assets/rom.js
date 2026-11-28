@@ -1,5 +1,5 @@
-// assets/rom.js - 蜘蛛侠：纽约之战 官方中文版 离线自包含 ROM
-// Deflate 高压缩 + Z85 紧凑编码，加载时在主线程极速纯 JS 解压，无网络请求
+// assets/rom.js - 蜘蛛侠：纽约之战 简体中文版 离线自包含 ROM
+// Deflate 9 高压缩 + Z85 紧凑编码，加载时在主线程极速纯 JS 解压，无网络请求
 (function () {
 /*! tiny-inflate 1.0.3 — Copyright (c) 2015-present Devon Govett — MIT License
  * https://github.com/foliojs/tiny-inflate
@@ -391,6 +391,10 @@ function tinf_uncompress(source, dest) {
 
 
 
+
+
+
+
 /* build fixed huffman trees */
 tinf_build_fixed_trees(sltree, sdtree);
 tinf_build_bits_base(length_bits, length_base, 4, 3);
@@ -415,5 +419,5 @@ src = null;
 window.ROM_BUFFER = out.buffer;
 window.ROM_DATA = out.buffer;
 window.ROM_READY = Promise.resolve(out.buffer);
-console.log('蜘蛛侠 纽约之战 中文版 ROM 载入完毕，字节大小: ' + out.byteLength);
+console.log('蜘蛛侠：纽约之战 简体中文版 ROM 载入完毕，字节大小: ' + out.byteLength);
 })();

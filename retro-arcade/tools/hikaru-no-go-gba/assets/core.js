@@ -167,21 +167,10 @@
       hostCallbacks = host || {};
 
       // 准备离屏/主画布
-      if (!canvas && typeof document !== 'undefined') {
-        canvas = document.getElementById('screen');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.id = 'screen';
-          canvas.width = 240;
-          canvas.height = 160;
-          canvas.style.display = 'none';
-          if (document.body && document.body.appendChild) {
-            document.body.appendChild(canvas);
-          }
-        } else {
-          canvas.width = 240;
-          canvas.height = 160;
-        }
+      if (!canvas && typeof document !== 'undefined' && document.createElement) {
+        canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 160;
       }
 
       // 实例化 GBA 引擎
@@ -471,5 +460,37 @@
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = coreInstance;
+  }
+})();
+/* V21_RECAUDIO_SHIM */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c || typeof c.connectRecordingAudio === 'function') return;
+  var recDest = null;
+  c.connectRecordingAudio = function (destNode) {
+    if (typeof c.activateAudio === 'function') { try { c.activateAudio(); } catch (_) {} }
+    var g = (typeof c.getGBA === 'function') ? c.getGBA() : null;
+    var audio = g && g.audio;
+    if (!audio || !audio.context) return null;
+    try {
+      if (!destNode && typeof audio.context.createMediaStreamDestination === 'function') {
+        if (!recDest) recDest = audio.context.createMediaStreamDestination();
+        destNode = recDest;
+      }
+      if (audio.jsAudio && destNode) {
+        try { audio.jsAudio.connect(destNode); } catch (_) {}
+      }
+      if (destNode && destNode.stream) {
+        var tracks = destNode.stream.getAudioTracks();
+        return tracks && tracks.length ? tracks[0] : null;
+      }
+    } catch (_) {}
+    return null;
+  };
+  if (typeof c.getAudioNode !== 'function') {
+    c.getAudioNode = function () {
+      var g = (typeof c.getGBA === 'function') ? c.getGBA() : null;
+      return (g && g.audio && g.audio.jsAudio) ? g.audio.jsAudio : null;
+    };
   }
 })();

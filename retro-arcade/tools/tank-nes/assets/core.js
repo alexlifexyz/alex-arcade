@@ -43,7 +43,7 @@
   let cheatActive = false;
   try {
     if (typeof localStorage !== "undefined") {
-      cheatActive = localStorage.getItem("tank_cheat") === "true";
+      cheatActive = false;
     }
   } catch (_) {}
 
@@ -53,6 +53,7 @@
   let startCooldownFrames = 0;
   let stageSelectStayFrames = 0;
   let prevTitleNav = false;
+  let currentMode = 1; // 1 = 1P 单人, 2 = 2P 双人联机
 
   // 虚拟按键状态跟踪
   const rawButtons = {
@@ -221,6 +222,21 @@
   let lastTime = 0;
   let inTick = false;
 
+  function getScreenPhase() {
+    if (!nes || !nes.mmap || typeof nes.mmap.load !== "function") return "unknown";
+    const sp = nes.cpu ? (nes.cpu.REG_SP & 0xff) : 0xff;
+    if (sp > 0x6d) return "unknown";
+    // $016E/$016F 保存主循环顶层 JSR 返回地址（SP 初始为 $6F）：
+    // - 标题画面循环 $c0a2: JSR $c9c0 -> 返回地址 $c0a4
+    // - 选关画面循环 $c172: JSR $ca91 -> 返回地址 $c174（且 $4c === 0 表示第 1 关等待选关）
+    // - 战斗主循环 $c1fa..$c223 -> 返回地址 $c1fb..$c221
+    const retAddr = (nes.mmap.load(0x016f) << 8) | nes.mmap.load(0x016e);
+    if (retAddr === 0xc0a4) return "title";
+    if (retAddr === 0xc174 && nes.mmap.load(0x4c) === 0) return "stage_select";
+    if (retAddr >= 0xc1fb && retAddr <= 0xc223) return "gameplay";
+    return "other";
+  }
+
   function tick() {
     if (!isBooted || !nes || isPaused || inTick) return;
     inTick = true;
@@ -232,19 +248,26 @@
       }
       if (selectHoldFrames > 0) selectHoldFrames--;
 
-    // 1) 标题画面防崩溃守护与直觉按键支持（RAM 0x00 === 32）：
-    //    - 锁定 0x0a/0x0d/0x0e 闲置倒计时，彻底根治标题画面停留 ~9.5 秒进入合卡演示模式触发 $3a 非法指令崩溃；
+    // 1) 标题画面防崩溃守护与直觉按键支持（仅在主循环调用栈确认位于标题循环 $c0a4 时生效）：
+    //    - 原 RAM 0x00 在坦克 1990 中为通用零页临时变量，战斗中会频繁出现 32 / 192 等数值；
+    //      若误用 0x00 判断界面状态，战斗中按方向键或 A 键会误注入 START 脉冲导致意外暂停。
+    //    - 锁定 0x0a 闲置倒计时（保留 0x0b 帧计数供 $d8f6 垂直同步等待循环正常工作），彻底根治标题画面停留 ~9.5 秒进入演示模式触发非法指令崩溃；
     //    - 标题画面按 W/S 或 上/下 方向键自动触发 SELECT 脉冲切换 1 PLAYER / 2 PLAYERS；
-    //    - 标题画面按 J/K(A/B) 同样可触发 START 进关。
-    // 2) 选关/结算画面（RAM 0x00 === 192）配合 8 帧低电平冷却窗，无论点按还是长按都能稳定产生 0->1 上升沿。
+    //    - 标题画面按 A/B 同样可触发 START 进关。
+    // 2) 选关画面（调用栈位于 $c174 且 $4c === 0）配合 8 帧低电平冷却窗，稳定产生 0->1 上升沿。
     try {
       if (nes.mmap && typeof nes.mmap.load === "function") {
-        const state0 = nes.mmap.load(0x00);
-        if (state0 === 32) {
+        const phase = getScreenPhase();
+        if (phase === "title") {
           stageSelectStayFrames = 0;
-          if (nes.mmap.load(0x01) === 255) {
-            nes.mmap.write(0x0a, 0);
-            nes.mmap.write(0x0b, 0);
+          nes.mmap.write(0x0a, 0);
+
+          if (currentMode === 2) {
+            // 双人联机模式保持 2 PLAYERS 模式
+            if (nes.mmap.load(0x83) !== 1) {
+              nes.mmap.write(0x83, 1);
+              nes.mmap.write(0x0200, 147);
+            }
           }
 
           const navDown = !!(rawButtons.up || rawButtons.down || rawButtonsP2.up || rawButtonsP2.down);
@@ -260,10 +283,10 @@
           prevTitleNav = false;
         }
 
-        if (state0 === 192) {
+        if (phase === "stage_select") {
           stageSelectStayFrames++;
           const isRealBrowser = (typeof window !== "undefined" && typeof window.HTMLCanvasElement !== "undefined");
-          const autoStageConfirm = isRealBrowser && nes.mmap.load(0x01) === 255 && stageSelectStayFrames === 36;
+          const autoStageConfirm = isRealBrowser && stageSelectStayFrames === 36;
           const userInteracted = rawButtons.a || rawButtons.b || rawButtons.up || rawButtons.down || rawButtons.left || rawButtons.right || rawButtons.start ||
                                  rawButtonsP2.a || rawButtonsP2.b || rawButtonsP2.start;
           if ((userInteracted || autoStageConfirm) && startHoldFrames === 0 && startCooldownFrames === 0) {
@@ -298,8 +321,8 @@
       }
     } catch (_) {}
 
-    const effectiveStart = (startCooldownFrames > 0) ? false : (rawButtons.start || (startHoldFrames > 0));
-    const effectiveSelect = rawButtons.select || (selectHoldFrames > 0);
+    const effectiveStart = (startCooldownFrames > 0) ? false : (rawButtons.start || rawButtonsP2.start || (startHoldFrames > 0) || (startHoldFramesP2 > 0));
+    const effectiveSelect = rawButtons.select || rawButtonsP2.select || (selectHoldFrames > 0) || (selectHoldFramesP2 > 0);
 
     // 连发逻辑：B 键按住时以 4 帧周期高速连发，A 键为单发点射
     rapidFireCount++;
@@ -426,23 +449,14 @@
 
     if (btnGuideOn) {
       btnGuideOn.addEventListener("click", function() {
-        const xhs = window.xhs && window.xhs.miniTool;
-        const enableSupply = function() {
-          cheatActive = true;
-          try {
-            if (typeof localStorage !== "undefined") {
-              localStorage.setItem("tank_cheat", "true");
-            }
-          } catch (_) {}
-          showToast("已开启重装战备补给");
-          if (guideModal) guideModal.style.display = "none";
-        };
-
-        if (xhs && typeof xhs.followAuthor === "function") {
-          Promise.resolve(xhs.followAuthor()).then(enableSupply, enableSupply);
-        } else {
-          enableSupply();
-        }
+        cheatActive = true;
+        try {
+          if (typeof localStorage !== "undefined") {
+            localStorage.setItem("tank_cheat", "true");
+          }
+        } catch (_) {}
+        showToast("已开启重装战备补给，欢迎点击右上角「···」关注 Alex 游戏百宝箱");
+        if (guideModal) guideModal.style.display = "none";
       });
     }
 
@@ -555,6 +569,9 @@
       Object.keys(rawButtons).forEach(k => { rawButtons[k] = false; });
       startHoldFrames = 0;
       selectHoldFrames = 0;
+      startCooldownFrames = 0;
+      stageSelectStayFrames = 0;
+      prevTitleNav = false;
       accumulator = 0;
       lastTime = 0;
       speedMultiplier = 1;
@@ -576,6 +593,13 @@
       for (let f = 0; f < 8; f++) nes.frame();
       nes.buttonUp(1, NES_BTN.start);
       for (let f = 0; f < 270; f++) nes.frame();
+
+      if (currentMode === 2) {
+        try {
+          nes.mmap.write(0x83, 1);
+          nes.mmap.write(0x0200, 147);
+        } catch (_) {}
+      }
     },
 
     tick: tick,
@@ -649,6 +673,27 @@
 
     toggleCheat: function() {
       return this.setCheat(!cheatActive);
+    },
+
+    setPlayerMode: function(m) {
+      currentMode = Number(m) === 2 ? 2 : 1;
+      if (nes && nes.mmap) {
+        try {
+          if (getScreenPhase() === "title") {
+            nes.mmap.write(0x83, currentMode === 2 ? 1 : 0);
+            nes.mmap.write(0x0200, currentMode === 2 ? 147 : 131);
+          } else if (currentMode === 2) {
+            if (typeof coreInstance.reset === "function") {
+              coreInstance.reset();
+            }
+          }
+        } catch (_) {}
+      }
+      return currentMode;
+    },
+
+    getPlayerMode: function() {
+      return currentMode;
     },
 
     setSpeed: function(mul) {
@@ -788,4 +833,23 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = coreInstance;
   }
+})();
+
+/* V21_CHEATS_ADAPTER */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c) return;
+  var _origSetCheat = typeof c.setCheat === 'function' ? c.setCheat : null;
+  var _stateOn = false;
+  c.getCheats = function () {
+    var cur = _stateOn;
+    return [{ id: 'armor', name: '基地钢墙与重甲', desc: '保持重甲战车与基地防护，随时可关回原版', active: !!cur }];
+  };
+  c.setCheat = function (idOrBool, on) {
+    var val = (typeof idOrBool === 'boolean') ? idOrBool : !!on;
+    _stateOn = val;
+    var on = val;
+    if (_origSetCheat) _origSetCheat.call(c, on);
+    return _stateOn;
+  };
 })();

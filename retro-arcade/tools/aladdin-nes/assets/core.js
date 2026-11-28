@@ -214,8 +214,7 @@
     setBtn(NES_BTN.up, rawButtons.up);
     setBtn(NES_BTN.down, rawButtons.down);
     setBtn(NES_BTN.left, rawButtons.left);
-    // 标题画面与按键脉冲保障：按开始键时前 4 帧同时注入确认脉冲，确保原版标题菜单 100% 触发 Start Game
-    setBtn(NES_BTN.right, rawButtons.right || (startHoldFrames > 4));
+    setBtn(NES_BTN.right, rawButtons.right);
     setBtn(NES_BTN.a, rawButtons.a);
     setBtn(NES_BTN.b, rawButtons.b);
     setBtn(NES_BTN.start, effectiveStart);
@@ -315,7 +314,7 @@
         setTimeout(function() {
           const toast = document.getElementById("toast");
           if (toast) {
-            toast.textContent = "点【开始】或【A】启程！A 键跳跃，B 键弯刀劈砍！";
+            toast.textContent = "点【开始】启程！A 键跳跃，B 键弯刀劈砍！";
             toast.classList.add("show");
             setTimeout(function() { toast.classList.remove("show"); }, 3500);
           }
@@ -385,9 +384,6 @@
         if (pressed) rawButtons.left = false;
       } else if (b === "a") {
         rawButtons.a = !!pressed;
-        if (pressed && startHoldFrames === 0) {
-          startHoldFrames = 6;
-        }
       } else if (b === "b") {
         rawButtons.b = !!pressed;
       } else if (b === "start") {

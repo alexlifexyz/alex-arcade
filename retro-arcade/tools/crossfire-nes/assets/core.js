@@ -314,42 +314,8 @@
           followStarting = false;
         }
 
-        function deny() {
-          if (settled) return;
-          followStarting = false;
-          if (mt && typeof mt.getFollowStatus === "function") {
-            mt.getFollowStatus({
-              success: function(res) {
-                const st = res && (res.followStatus !== undefined ? res.followStatus : res.status);
-                if (st > 0) {
-                  grant();
-                } else {
-                  showToast("还没关注，走法先不动");
-                }
-              },
-              fail: function() {
-                showToast("还没关注，走法先不动");
-              }
-            });
-            return;
-          }
-          // 无端内 SDK 桥接环境（如浏览器预览）直接激活体验
-          grant();
-        }
-
-        if (!mt || typeof mt.followAuthor !== "function") {
-          deny();
-          return;
-        }
-
-        try {
-          mt.followAuthor({
-            success: function() { grant(); },
-            fail: function() { deny(); }
-          });
-        } catch (_) {
-          deny();
-        }
+        // 免费直接放行，欢迎点击右上角「···」关注 Alex 游戏百宝箱
+        grant();
       });
     }
   }
@@ -687,4 +653,23 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = coreInstance;
   }
+})();
+
+/* V21_CHEATS_ADAPTER */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c) return;
+  var _origSetCheat = typeof c.setCheat === 'function' ? c.setCheat : null;
+  var _stateOn = false;
+  c.getCheats = function () {
+    var cur = c.isGuideNotes ? !!c.isGuideNotes() : false;
+    return [{ id: 'arsenal', name: '战地军械补给', desc: '保持充足弹药、手雷与装甲支援', active: !!cur }];
+  };
+  c.setCheat = function (idOrBool, on) {
+    var val = (typeof idOrBool === 'boolean') ? idOrBool : !!on;
+    _stateOn = val;
+    var on = val;
+    c.setGuideNotes(on);
+    return _stateOn;
+  };
 })();

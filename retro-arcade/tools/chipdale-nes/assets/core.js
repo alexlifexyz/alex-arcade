@@ -21,6 +21,8 @@
   let isPaused = false;
   let turboTimer = 0;
   let speedMultiplier = 1;
+  /* V21_CHIPDALE_CHEATS */
+  const cheatOpts = { hearts: false, reserve: false };
   let lastTime = 0;
   let accumulator = 0;
   const FRAME_MS = 1000 / 60;
@@ -356,12 +358,16 @@
       turboTimer = (turboTimer + 1) % 6;
       const turboPulse = rawButtons.x && (turboTimer < 3);
 
-      // 8 帧按键防漏保底
-      const effectiveStart = rawButtons.start || (startHoldFrames > 0);
+      // 8 帧按键防漏保底 (1P & 2P)
       if (startHoldFrames > 0) startHoldFrames--;
-
-      const effectiveSelect = rawButtons.select || (selectHoldFrames > 0);
       if (selectHoldFrames > 0) selectHoldFrames--;
+      if (startHoldFramesP2 > 0) startHoldFramesP2--;
+      if (selectHoldFramesP2 > 0) selectHoldFramesP2--;
+
+      const effectiveStart = rawButtons.start || rawButtonsP2.start || (startHoldFrames > 0) || (startHoldFramesP2 > 0);
+      const effectiveSelect = rawButtons.select || rawButtonsP2.select || (selectHoldFrames > 0) || (selectHoldFramesP2 > 0);
+      const effectiveStartP2 = rawButtonsP2.start || (startHoldFramesP2 > 0);
+      const effectiveSelectP2 = rawButtonsP2.select || (selectHoldFramesP2 > 0);
 
       // 严格使用 JSNES 标准按键 API
       const setBtn = (btnIndex, isDown) => {
@@ -369,6 +375,14 @@
           nes.buttonDown(1, btnIndex);
         } else {
           nes.buttonUp(1, btnIndex);
+        }
+      };
+
+      const setBtn2 = (btnIndex, isDown) => {
+        if (isDown) {
+          nes.buttonDown(2, btnIndex);
+        } else {
+          nes.buttonUp(2, btnIndex);
         }
       };
 
@@ -381,11 +395,28 @@
       setBtn(NES_BTN.left, rawButtons.left);
       setBtn(NES_BTN.right, rawButtons.right);
 
+      const turboPulseP2 = (rawButtonsP2.x || rawButtonsP2.tb) && (turboTimer < 3);
+      setBtn2(NES_BTN.start, effectiveStartP2);
+      setBtn2(NES_BTN.select, effectiveSelectP2);
+      setBtn2(NES_BTN.a, rawButtonsP2.a);
+      setBtn2(NES_BTN.b, rawButtonsP2.b || turboPulseP2);
+      setBtn2(NES_BTN.up, rawButtonsP2.up);
+      setBtn2(NES_BTN.down, rawButtonsP2.down);
+      setBtn2(NES_BTN.left, rawButtonsP2.left);
+      setBtn2(NES_BTN.right, rawButtonsP2.right);
+
       let stepCount = 0;
       const maxSteps = 3 * speedMultiplier;
       while (accumulator >= FRAME_MS && stepCount < maxSteps) {
         accumulator -= FRAME_MS;
         stepCount++;
+        if (nes.cpu && nes.cpu.mem && (cheatOpts.hearts || cheatOpts.reserve)) {
+          const mem = nes.cpu.mem;
+          if (mem[0x00C7] > 0 && mem[0x00C9] >= 0) {
+            if (cheatOpts.reserve) { if (mem[0x00C9] < 9) mem[0x00C9] = 9; mem[0x05B6] = 0x89; }
+            if (cheatOpts.hearts && mem[0x00C7] < 3) mem[0x00C7] = 3;
+          }
+        }
         nes.frame();
       }
 
@@ -452,6 +483,12 @@
         nes.reset();
         audioReadPtr = audioWritePtr;
       }
+      Object.keys(rawButtons).forEach(k => { rawButtons[k] = false; });
+      Object.keys(rawButtonsP2).forEach(k => { rawButtonsP2[k] = false; });
+      startHoldFrames = 0;
+      selectHoldFrames = 0;
+      startHoldFramesP2 = 0;
+      selectHoldFramesP2 = 0;
     },
 
     // 录屏音频接入接口：将实时 WebAudio 输出流分流提供给 MediaRecorder
@@ -482,6 +519,14 @@
         nodeAttached: !!audioScriptNode,
         primes: audioPrimes
       };
-    }
+    },
+
+    getCheats: function () {
+      return [
+        { id: 'hearts', name: '松果红心体力', desc: '保持三颗红心饱满，减少失误退场', active: !!cheatOpts.hearts },
+        { id: 'reserve', name: '松鼠小队续关', desc: '保留充足挑战次数，随时可关回原版难度', active: !!cheatOpts.reserve }
+      ];
+    },
+    setCheat: function (id, on) { if (id in cheatOpts) cheatOpts[id] = !!on; }
   };
 }();

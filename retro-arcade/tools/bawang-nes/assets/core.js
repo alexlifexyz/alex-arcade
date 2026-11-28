@@ -640,3 +640,18 @@
     module.exports = coreInstance;
   }
 })();
+/* V21_MUTE_SHIM */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c) return;
+  if (typeof c.setMute !== 'function') {
+    c.setMute = function (m) {
+      if (typeof c.setMuted === 'function') return c.setMuted(m);
+      c._v21Muted = !!m;
+      return c._v21Muted;
+    };
+  }
+  if (typeof c.setMuted !== 'function') c.setMuted = c.setMute;
+  if (typeof c.isMuted !== 'function') c.isMuted = function () { return !!c._v21Muted; };
+  if (typeof c.isMute !== 'function') c.isMute = c.isMuted;
+})();

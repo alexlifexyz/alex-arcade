@@ -164,19 +164,10 @@
       hostCallbacks = host || {};
 
       // 准备离屏/主画布
-      if (!canvas && typeof document !== 'undefined') {
-        canvas = document.getElementById('screen');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.id = 'screen';
-          canvas.width = 240;
-          canvas.height = 160;
-          canvas.style.display = 'none';
-          document.body.appendChild(canvas);
-        } else {
-          canvas.width = 240;
-          canvas.height = 160;
-        }
+      if (!canvas && typeof document !== 'undefined' && document.createElement) {
+        canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 160;
       }
 
       // 实例化 GBA 引擎

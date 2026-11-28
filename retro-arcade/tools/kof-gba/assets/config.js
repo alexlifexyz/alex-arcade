@@ -7,7 +7,7 @@
     gameId: 'kof-gba',
     title: '拳皇EX2：咆哮之血',
     gameName: '拳皇EX2：咆哮之血',
-    version: '1.0.1',
+    version: '1.0.3',
     shareTitle: '八神草薙大招随便放！拳皇EX2经典掌机',
     shareContent: '当年在街机厅搓出八稚女和百八式大蛇薙是什么感觉？正统拳皇EX2咆哮之血全彩高画质掌机版，草薙京、八神庵、不知火舞集结，四键连招拳拳到肉！ #小红书小工具 #拳皇 #拳皇EX2 #格斗游戏 #童年回忆',
     slogan: 'Alex 游戏百宝箱',

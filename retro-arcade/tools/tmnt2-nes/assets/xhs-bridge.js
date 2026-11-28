@@ -4,7 +4,6 @@
  * - 客户端版本：先同步读 window.xhs.launchOptions，读不到再异步 getLaunchOptions；取不到按不支持处理。
  * - 存储：9.46+ 用容器 setStorage / getStorage（data 为 JSON 字符串），浏览器缓存只作低版本兜底。
  * - 振动：9.50+ 用 vibrateShort({ type })。
- * - 关注作者：9.51+ 用 followAuthor。
  * 所有端能力调用都先判空、再捕获失败，普通浏览器里静默降级。
  */
 (function (root, factory) {
@@ -20,7 +19,6 @@
 
   var STORAGE_MIN = 9460;
   var VIBRATE_MIN = 9500;
-  var FOLLOW_MIN = 9510;
   var WINDOW_MIN = 9490;
   var LEADERBOARD_MIN = 9510;
   var CLOUD_STORAGE_MIN = 9510;
@@ -201,24 +199,6 @@
           });
         } catch (e) {
           callback(null);
-        }
-      });
-    },
-
-    /** 引导关注当前小工具作者（9.51+）。callback(err, res)，res.follow_status 见官方文档。 */
-    openFollowAuthor: function (callback) {
-      ready().then(function () {
-        if (!can('followAuthor', FOLLOW_MIN)) {
-          if (callback) callback(new Error('followAuthor unavailable'));
-          return;
-        }
-        try {
-          miniTool().followAuthor({
-            success: function (res) { if (callback) callback(null, res); },
-            fail: function (err) { if (callback) callback(err); }
-          });
-        } catch (e) {
-          if (callback) callback(e);
         }
       });
     },

@@ -5,6 +5,11 @@
 
   var gba = null;
   var canvas = null;
+  if (typeof document !== 'undefined' && document.createElement) {
+    canvas = document.createElement('canvas');
+    canvas.width = 240;
+    canvas.height = 160;
+  }
   var isMute = false;
   var isVipActive = false;
   var speedMultiplier = 1;
@@ -15,27 +20,27 @@
 
   var hasSkippedTitleWhiteFlash = false;
 
-  // 1. 初始化掌机按键配置与布局 (严格遵循 diamond 钻石四键规范，放大屏幕可视面积，胶囊键使用中文)
+  // 1. 初始化掌机按键配置与布局 (遵循超任经典灰紫主题 + 钻石四键形态规范：layout: "diamond", stick: false)
   var padConfig = {
     name: '拳皇EX2：咆哮之血',
     layout: 'diamond',
-    stick: true,
+    stick: false,
     layoutConfig: {
-      screenInset: 12,
-      bezelInset: 6,
-      bezelAbove: 48,
-      band: 26,
-      topPad: 6
+      screenInset: 22,
+      bezelInset: 10,
+      bezelAbove: 72,
+      band: 48,
+      topPad: 14
     },
     actions: [
-      { id: 'btn-b', key: 'B', label: 'B', sub: '轻拳', color: 'red' },
-      { id: 'btn-a', key: 'A', label: 'A', sub: '轻脚', color: 'yellow' },
-      { id: 'btn-y', key: 'Y', label: 'L', sub: '重拳', color: 'blue' },
-      { id: 'btn-x', key: 'X', label: 'R', sub: '重脚', color: 'green' }
+      { id: 'btn-b', key: 'B', label: 'B', color: 'yellow' },
+      { id: 'btn-a', key: 'A', label: 'A', color: 'red' },
+      { id: 'btn-x', key: 'X', label: 'X', color: 'green' },
+      { id: 'btn-y', key: 'Y', label: 'Y', color: 'blue' }
     ],
     shoulders: [
-      { id: 'btn-l', label: 'L 援护' },
-      { id: 'btn-r', label: 'R 闪避' }
+      { id: 'btn-l', label: 'L' },
+      { id: 'btn-r', label: 'R' }
     ],
     capsules: [
       { id: 'btn-select', label: '选择' },
@@ -43,23 +48,22 @@
     ]
   };
 
-  // 2. 键位映射表 (映射至 gbajs 内部键位索引，双向兼容英文与中文标识)
-  function mapButtonToGbaKey(btnId) {
+  // 2. 键位映射表 (映射至 gbajs 内部键位索引，严格规整化去前缀，双向兼容触屏与手柄)
+  function mapButtonToGbaKey(rawBtnId) {
     if (!gba || !gba.keypad) return -1;
-    switch (btnId) {
+    var norm = String(rawBtnId || "").toLowerCase().replace(/^btn-/, "");
+    switch (norm) {
       case 'up': return gba.keypad.UP;
       case 'down': return gba.keypad.DOWN;
       case 'left': return gba.keypad.LEFT;
       case 'right': return gba.keypad.RIGHT;
-      case 'btn-a': return gba.keypad.A;
-      case 'btn-b': return gba.keypad.B;
-      case 'btn-y':
-      case 'btn-l': return gba.keypad.L;
-      case 'btn-x':
-      case 'btn-r': return gba.keypad.R;
-      case 'btn-start':
+      case 'a': return gba.keypad.A;
+      case 'b': return gba.keypad.B;
+      case 'y':
+      case 'l': return gba.keypad.L;
+      case 'x':
+      case 'r': return gba.keypad.R;
       case 'start': return gba.keypad.START;
-      case 'btn-select':
       case 'select': return gba.keypad.SELECT;
       default: return -1;
     }
@@ -154,23 +158,20 @@
       return canvas;
     },
 
+    ensureFocus: function() {
+      if (typeof window !== 'undefined' && typeof window.focus === 'function') {
+        try { window.focus(); } catch (_) {}
+      }
+    },
+
     boot: function(romData, host) {
       hostCallbacks = host || {};
 
-      // 准备画布
+      // 准备纯内存独立离屏画布（严禁抢占外壳的 #screen 显示画布）
       if (!canvas && typeof document !== 'undefined') {
-        canvas = document.getElementById('screen');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.id = 'screen';
-          canvas.width = 240;
-          canvas.height = 160;
-          canvas.style.display = 'none';
-          document.body.appendChild(canvas);
-        } else {
-          canvas.width = 240;
-          canvas.height = 160;
-        }
+        canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 160;
       }
 
       // 实例化 GBA 引擎
@@ -279,7 +280,7 @@
 
     // 兼容 init 调用
     init: function(gameCanvas) {
-      if (gameCanvas) canvas = gameCanvas;
+      if (gameCanvas && gameCanvas.id !== 'screen') canvas = gameCanvas;
       coreInstance.boot(window.ROM_DATA || window.ROM_BUFFER, {
         onReady: function() {
           // 独立运行时的自循环帧驱动
@@ -334,6 +335,40 @@
         } else {
           gba.keypad.currentDown |= (1 << keyIndex);
         }
+      }
+    },
+
+    reset: function() {
+      if (!gba) return;
+      try {
+        if (gba.audio) gba.audio.writeEnable(1);
+        var targetRom = window.ROM_DATA || window.ROM_BUFFER;
+        if (targetRom) {
+          gba.setRom(targetRom);
+        }
+        if (gba.keypad) {
+          gba.keypad.currentDown = 0x03FF;
+        }
+        hasSkippedTitleWhiteFlash = false;
+        if (window.BOOT_SNAPSHOT) {
+          coreInstance.loadState(window.BOOT_SNAPSHOT);
+          if (gba.audio) {
+            gba.audio.writeEnable(1);
+            if (gba.mmu) {
+              var soundCntLo = gba.mmu.load16(0x04000080);
+              var soundCntHi = gba.mmu.load16(0x04000082);
+              gba.audio.writeSoundControlLo(soundCntLo);
+              gba.audio.writeSoundControlHi(soundCntHi);
+            }
+          }
+        } else {
+          for (var f = 0; f < 140; f++) {
+            gba.step();
+          }
+        }
+        console.log('拳皇 EX2 模拟核心一键纯内存复位就绪');
+      } catch (e) {
+        console.warn('复位执行异常:', e);
       }
     },
 

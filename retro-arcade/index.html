@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#090a0f">
-<title>像素街机馆 · Pixel Arcade — 134 款经典 FC / SFC / GBA / 街机在线与双人联机</title>
-<meta name="description" content="在线重温 134 款经典 FC、SFC、GBA、CPS1 街机游戏，其中 34 款支持电脑与手机扫码 WebRTC 双人同屏联机。">
+<title>像素街机馆 · Pixel Arcade — 208 款经典 FC / SFC / GBA / MD / 街机在线与双人联机</title>
+<meta name="description" content="在线重温 208 款经典 FC、SFC、GBA、MD、CPS1、NeoGeo 街机游戏，其中 36 款支持电脑与手机扫码 WebRTC 双人同屏联机。">
 <meta property="og:title" content="像素街机馆 · Pixel Arcade">
-<meta property="og:description" content="134 款经典游戏，34 款支持手机扫码双人联机，浏览器即点即玩。">
+<meta property="og:description" content="208 款经典游戏，36 款支持手机扫码双人联机，浏览器即点即玩。">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2312131c'/><circle cx='32' cy='32' r='20' fill='%23f0c14b'/><text x='32' y='38' text-anchor='middle' font-family='monospace' font-weight='900' font-size='18' fill='%23120c06'>1P</text></svg>">
 <style>
   :root {
@@ -247,7 +247,7 @@
 
 <header>
   <div class="wrap hdr">
-    <a class="logo" href="./"><span class="coin">1P</span><b>PIXEL ARCADE</b><span class="pix" id="hdrGameCount">134 GAMES</span></a>
+    <a class="logo" href="./"><span class="coin">1P</span><b>PIXEL ARCADE</b><span class="pix" id="hdrGameCount">208 GAMES</span></a>
     <nav>
       <a href="#featured">精选</a>
       <a href="#library" id="navAll">全部游戏</a>
@@ -255,8 +255,8 @@
       <a href="#how">怎么玩</a>
     </nav>
     <div class="hdr-r">
-      <button class="pill mp" id="hdrMpBtn" type="button" title="查看所有支持双人扫码联机的游戏">2P 联机 <span id="mpPill">34</span></button>
-      <span class="pill star" title="游戏总数"><svg viewBox="0 0 20 20"><path fill="currentColor" d="M10 1.5l2.6 5.5 6 .8-4.4 4.1 1.1 6-5.3-2.9-5.3 2.9 1.1-6L1.4 7.8l6-.8z"/></svg><span id="gamePill">134</span></span>
+      <button class="pill mp" id="hdrMpBtn" type="button" title="查看所有支持双人扫码联机的游戏">2P 联机 <span id="mpPill">36</span></button>
+      <span class="pill star" title="游戏总数"><svg viewBox="0 0 20 20"><path fill="currentColor" d="M10 1.5l2.6 5.5 6 .8-4.4 4.1 1.1 6-5.3-2.9-5.3 2.9 1.1-6L1.4 7.8l6-.8z"/></svg><span id="gamePill">208</span></span>
       <button class="pill mute" id="mute" type="button"></button>
     </div>
   </div>
@@ -268,7 +268,7 @@
     <div>
       <div class="kicker"><i></i>PIXEL ARCADE · 像素街机馆</div>
       <h1>重温像素<br><span>黄金</span><span class="cy">年代</span></h1>
-      <p class="lead">无需下载，点开即玩。收录 <b>FC / NES</b>、<b>CPS1 街机</b>、<b>GBA</b>、<b>SFC</b> 等 <b>134</b> 款经典，其中 <em>34 款支持手机扫码 WebRTC 双人同屏联机</em>。</p>
+      <p class="lead">无需下载，点开即玩。收录 <b>FC / NES</b>、<b>CPS1 / NeoGeo 街机</b>、<b>GBA</b>、<b>MD</b>、<b>SFC</b> 等 <b>208</b> 款经典，其中 <em>36 款支持手机扫码 WebRTC 双人同屏联机</em>。</p>
       <div class="cta">
         <a class="btn primary" id="ctaMain" href="play.html?game=tank-nes">
           <svg viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11l9-5.5z"/></svg>
@@ -276,14 +276,14 @@
         </a>
         <button class="btn netplay" id="ctaNetplay" type="button">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5.5" cy="5.5" r="2.5"/><circle cx="11" cy="6" r="2"/><path d="M1.5 13.5c0-2.2 1.8-3.8 4-3.8s4 1.6 4 3.8M9.5 13.5c.2-1.6 1.4-2.8 3-2.8 1.2 0 2 .6 2.5 1.6"/></svg>
-          <span>双人联机专区 (<b id="ctaMpCount">34</b>)</span>
+          <span>双人联机专区 (<b id="ctaMpCount">36</b>)</span>
         </button>
         <button class="btn" id="ctaRandom" type="button">随机来一台</button>
       </div>
       <div class="stats">
-        <div><b class="gold" id="sGames">134</b><span>款经典收录</span></div>
-        <div><b class="gr" id="sMpGames">34</b><span>款双人扫码联机</span></div>
-        <div><b class="cy">7</b><span>大复古机种</span></div>
+        <div><b class="gold" id="sGames">208</b><span>款经典收录</span></div>
+        <div><b class="gr" id="sMpGames">36</b><span>款双人扫码联机</span></div>
+        <div><b class="cy">10</b><span>大复古机种</span></div>
         <div><b class="pk">0</b><span>安装 · 秒开即玩</span></div>
       </div>
     </div>
@@ -382,14 +382,17 @@
     if (p.indexOf("NES") >= 0 || p.indexOf("FC") >= 0) return "FC / NES";
     if (p.indexOf("GBA") >= 0) return "GBA";
     if (p.indexOf("CPS") >= 0) return "CPS1";
+    if (p.indexOf("NEOGEO") >= 0 || p.indexOf("MVS") >= 0) return "NeoGeo";
+    if (p === "MD" || p.indexOf("MD") >= 0) return "MD";
     if (p.indexOf("GBC") >= 0) return "GBC";
     if (p.indexOf("NGPC") >= 0) return "NGPC";
     if (p.indexOf("GB") >= 0) return "GB";
-    return "其他";
+    return "经典原创";
   }
   var FCOLOR = {
     "FC / NES": "#38e1ff", "SFC": "#c4b5fd", "GBA": "#f0c14b", "CPS1": "#ff4d8d",
-    "GBC": "#57f5a8", "NGPC": "#b388ff", "GB": "#8be9fd", "其他": "#a79f93"
+    "MD": "#fb923c", "NeoGeo": "#f43f5e",
+    "GBC": "#57f5a8", "NGPC": "#b388ff", "GB": "#8be9fd", "经典原创": "#a79f93"
   };
   function coverOf(g) { return "tools/" + g.id + "/cover.png"; }
   function playUrl(id) { return "play.html?game=" + encodeURIComponent(id); }
@@ -461,7 +464,7 @@
   var counts = {};
   GAMES.forEach(function (g) { var f = family(g); counts[f] = (counts[f] || 0) + 1; });
   counts["双人联机"] = mpTotal;
-  var order = ["全部", "双人联机", "FC / NES", "CPS1", "GBA", "SFC", "GBC", "NGPC", "GB"];
+  var order = ["全部", "双人联机", "FC / NES", "CPS1", "GBA", "MD", "SFC", "GBC", "NGPC", "NeoGeo", "GB", "经典原创"];
 
   function renderChips() {
     $("chips").innerHTML = order.map(function (f) {

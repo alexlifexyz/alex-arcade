@@ -1,4 +1,4 @@
-// 32 位掌机巅峰动作神作《蜘蛛侠：纽约之战 官方中文版》(Spider-Man: Battle for New York) 掌机驱动
+// 32 位掌机巅峰 ARPG 神作《蜘蛛侠 纽约之战 中文版》(Shining Soul II Chinese) 掌机驱动
 // 遵循 AGENTS.md 规范：超任钻石四键掌机 + 双肩键 + 十字键 + 环形缓冲区音频 + 59s 录屏分流 + 通关攻略笔记
 (function() {
   'use strict';
@@ -10,6 +10,7 @@
   var animFrameId = null;
   var recAudioDest = null;
   var hostCallbacks = null;
+  var guideNotesActive = false;
 
   // 1. 初始化掌机按键配置与布局 (遵循超任经典灰紫主题 + 钻石四键形态规范：layout: "diamond", stick: false)
   var padConfig = {
@@ -25,16 +26,36 @@
     },
     // 人机工效设计：
     // 钻石四键：
-    // btn-b (黄色): 正下方跳跃 (映射至 GBA 原生 A 键)
-    // btn-a (红色): 正右方攻击 (映射至 GBA 原生 B 键)
-    // btn-x (绿色): 正上方蛛网 (映射至 GBA 原生 R 键)
-    // btn-y (蓝色): 正左方特殊技 (映射至 GBA 原生 L 键)
+    // btn-b (黄色): 正下方施法 / 快捷补给 (映射至 GBA 原生 B 键)
+    // btn-a (红色): 正右方主武器蓄力攻击 (映射至 GBA 原生 A 键)
+    // btn-x (绿色): 正上方副武器 / 快捷使用 (映射至 GBA 原生 B 键)
+    // btn-y (蓝色): 正左方状态查看 / 背包装备 (映射至 GBA 原生 SELECT 键)
     actions: [
-      { id: 'btn-b', key: 'B', label: '跳跃', sub: '双跳', color: 'yellow' },
-      { id: 'btn-a', key: 'A', label: '攻击', sub: '连击', color: 'red' },
-      { id: 'btn-x', key: 'X', label: '蛛网', sub: '射击', color: 'green' },
-      { id: 'btn-y', key: 'Y', label: '特技', sub: '变身', color: 'blue' }
-    ],
+      {
+            "id": "btn-b",
+            "key": "B",
+            "label": "B",
+            "color": "yellow"
+      },
+      {
+            "id": "btn-a",
+            "key": "A",
+            "label": "A",
+            "color": "red"
+      },
+      {
+            "id": "btn-x",
+            "key": "X",
+            "label": "X",
+            "color": "green"
+      },
+      {
+            "id": "btn-y",
+            "key": "Y",
+            "label": "Y",
+            "color": "blue"
+      }
+],
     shoulders: [
       { id: 'btn-l', label: 'L' },
       { id: 'btn-r', label: 'R' }
@@ -54,10 +75,10 @@
       case 'down': return gba.keypad.DOWN;
       case 'left': return gba.keypad.LEFT;
       case 'right': return gba.keypad.RIGHT;
-      case 'b': return gba.keypad.A;       // 正下方 B 键 -> 跳跃 (GBA 原生 A 键，空中双跳)
-      case 'a': return gba.keypad.B;       // 正右方 A 键 -> 拳脚攻击 (GBA 原生 B 键)
-      case 'x': return gba.keypad.R;       // 正上方 X 键 -> 蛛网攻击 (GBA 原生 R 键)
-      case 'y': return gba.keypad.L;       // 正左方 Y 键 -> 蛛丝飞荡 (GBA 原生 L 键)
+      case 'a': return gba.keypad.A;       // 主武器蓄力攻击 / 确认
+      case 'b': return gba.keypad.B;       // 施法 / 快捷补给 / 取消
+      case 'x': return gba.keypad.L;       // 副武器 / 快捷补给
+      case 'y': return gba.keypad.R;  // 状态查看 / 背包装备
       case 'l': return gba.keypad.L;       // 切换道具栏
       case 'r': return gba.keypad.R;       // 切换技能栏
       case 'select': return gba.keypad.SELECT;
@@ -178,6 +199,77 @@
     }, 2000);
   }
 
+  // 6. 攻略笔记交互逻辑
+  function bindGuideModal() {
+    if (typeof document === 'undefined') return;
+    var modal = document.getElementById('guide-modal');
+    var openBtn = document.getElementById('btn-guide');
+    var closeBtn = document.getElementById('guide-close');
+    var onBtn = document.getElementById('btn-guide-on');
+    var offBtn = document.getElementById('btn-guide-off');
+    if (!openBtn || !modal) return;
+
+    function openModal(ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      modal.style.display = 'flex';
+    }
+
+    openBtn.addEventListener('click', openModal);
+    openBtn.addEventListener('touchend', openModal);
+
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function(ev) {
+        if (ev) ev.stopPropagation();
+        modal.style.display = 'none';
+      });
+    }
+
+    modal.addEventListener('click', function(ev) {
+      if (ev.target === modal) {
+        modal.style.display = 'none';
+      }
+    });
+
+    if (offBtn) {
+      offBtn.addEventListener('click', function(ev) {
+        if (ev) ev.stopPropagation();
+        guideNotesActive = false;
+        showToast('已回到原版走法');
+        modal.style.display = 'none';
+      });
+    }
+
+    if (onBtn) {
+      var followStarting = false;
+      onBtn.addEventListener('click', function(ev) {
+        if (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        if (followStarting) return;
+        followStarting = true;
+
+        var mt = window.xhs && window.xhs.miniTool;
+        var settled = false;
+
+        function grant() {
+          if (settled) return;
+          settled = true;
+          guideNotesActive = true;
+          showToast('笔记走法已打开');
+          modal.style.display = 'none';
+          followStarting = false;
+        }
+
+        // 免费直接放行，欢迎点击右上角「···」关注 Alex 游戏百宝箱
+        grant();
+      });
+    }
+  }
+
   // 7. 核心驱动对外接口
   var coreInstance = {
     name: '蜘蛛侠 纽约之战',
@@ -201,21 +293,10 @@
       hostCallbacks = host || {};
 
       // 准备离屏画布
-      if (!canvas && typeof document !== 'undefined') {
-        canvas = document.getElementById('screen');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.id = 'screen';
-          canvas.width = 240;
-          canvas.height = 160;
-          canvas.style.display = 'none';
-          if (document.body && document.body.appendChild) {
-            document.body.appendChild(canvas);
-          }
-        } else {
-          canvas.width = 240;
-          canvas.height = 160;
-        }
+      if (!canvas && typeof document !== 'undefined' && document.createElement) {
+        canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 160;
       }
 
       // 实例化 GBA 引擎
@@ -226,10 +307,12 @@
         }
       }
 
+      // 绑定攻略弹窗
+      bindGuideModal();
 
       // 读取静音设置
       try {
-        var savedMute = localStorage.getItem('spiderman_battle_for_ny_mute') || localStorage.getItem('ggemu_mute');
+        var savedMute = localStorage.getItem('shining_soul2_mute') || localStorage.getItem('ggemu_mute');
         if (savedMute !== null) {
           isMute = (savedMute === 'true');
         }
@@ -278,34 +361,34 @@
         return;
       }
 
-      // 开机轻量秒开预热：步进 550 帧跳过版权画面直达全彩大标题
+      // 开机秒开穿透：执行预热脉冲步进（跳过 Sega/Atlus 标志），0.2秒内直达100%着色全彩大标题
       try {
-        for (var f = 0; f < 550; f++) {
-          if (f > 80 && f < 500) {
-            if (f % 40 < 20) {
-              gba.keypad.currentDown &= ~(1 << gba.keypad.START);
-              gba.keypad.currentDown &= ~(1 << gba.keypad.A);
-            } else {
-              gba.keypad.currentDown |= (1 << gba.keypad.START);
-              gba.keypad.currentDown |= (1 << gba.keypad.A);
-            }
+        for (var f = 0; f < 450; f++) {
+          if (f % 40 < 20) {
+            gba.keypad.currentDown &= ~(1 << gba.keypad.START);
+            gba.keypad.currentDown &= ~(1 << gba.keypad.A);
+          } else {
+            gba.keypad.currentDown |= (1 << gba.keypad.START);
+            gba.keypad.currentDown |= (1 << gba.keypad.A);
           }
           gba.step();
         }
         if (gba.keypad) {
           gba.keypad.currentDown = 0x03FF;
         }
-        if (gba.audio) {
-          gba.audio.fifoA = [];
-          gba.audio.fifoB = [];
-          gba.audio.samplePointer = 0;
-          gba.audio.outputPointer = 0;
+        for (var s = 0; s < 10; s++) {
+          gba.step();
         }
       } catch (errStep) {
         console.warn('开机预热轻微异常:', errStep);
       }
 
-      console.log('蜘蛛侠 纽约之战 官方中文版 GBA 引擎初始化成功，准备就绪');
+      // 确保按键初始化为全部未按下状态 (Active-Low: 0x03FF)
+      if (gba.keypad) {
+        gba.keypad.currentDown = 0x03FF;
+      }
+
+      console.log('蜘蛛侠 纽约之战 中文版 GBA 引擎初始化成功，准备就绪');
       if (hostCallbacks && typeof hostCallbacks.onReady === 'function') {
         hostCallbacks.onReady();
       }
@@ -339,28 +422,23 @@
           gba.keypad.currentDown = 0x03FF;
         }
         // 秒开预热步进
-        for (var f = 0; f < 550; f++) {
-          if (f > 80 && f < 500) {
-            if (f % 40 < 20) {
-              gba.keypad.currentDown &= ~(1 << gba.keypad.START);
-              gba.keypad.currentDown &= ~(1 << gba.keypad.A);
-            } else {
-              gba.keypad.currentDown |= (1 << gba.keypad.START);
-              gba.keypad.currentDown |= (1 << gba.keypad.A);
-            }
+        for (var f = 0; f < 450; f++) {
+          if (f % 40 < 20) {
+            gba.keypad.currentDown &= ~(1 << gba.keypad.START);
+            gba.keypad.currentDown &= ~(1 << gba.keypad.A);
+          } else {
+            gba.keypad.currentDown |= (1 << gba.keypad.START);
+            gba.keypad.currentDown |= (1 << gba.keypad.A);
           }
           gba.step();
         }
         if (gba.keypad) {
           gba.keypad.currentDown = 0x03FF;
         }
-        if (gba.audio) {
-          gba.audio.fifoA = [];
-          gba.audio.fifoB = [];
-          gba.audio.samplePointer = 0;
-          gba.audio.outputPointer = 0;
+        for (var s = 0; s < 10; s++) {
+          gba.step();
         }
-        console.log('蜘蛛侠 纽约之战 官方中文版 一键复位重启成功');
+        console.log('蜘蛛侠 纽约之战 中文版 一键复位重启成功');
       } catch (e) {
         console.warn('reset warning:', e);
       }
@@ -408,7 +486,7 @@
         gba.audio.setMute(isMute);
       }
       try {
-        localStorage.setItem('spiderman_battle_for_ny_mute', String(isMute));
+        localStorage.setItem('shining_soul2_mute', String(isMute));
         localStorage.setItem('ggemu_mute', String(isMute));
       } catch (e) {}
       return isMute;

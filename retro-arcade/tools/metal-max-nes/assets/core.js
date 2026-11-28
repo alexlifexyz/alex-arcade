@@ -218,6 +218,70 @@
     }
   }
 
+  // Toast 消息提示组件
+  function showToast(msg) {
+    try {
+      if (typeof window !== "undefined" && typeof window.GGEMU_TOAST === "function") {
+        window.GGEMU_TOAST(msg);
+        return;
+      }
+      if (typeof document !== "undefined") {
+        const toastEl = document.getElementById("toast");
+        if (toastEl) {
+          toastEl.textContent = msg;
+          toastEl.classList.add("show");
+          setTimeout(function() {
+            toastEl.classList.remove("show");
+          }, 2500);
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 攻略走法特权状态与内存维护 (双向可开可关，默认关闭)
+  let guideNotesActive = false;
+
+  function applyGuideNotesInTick() {
+    if (!nes || !guideNotesActive) return;
+    try {
+      const mem = nes.cpu.mem;
+      if (!mem) return;
+
+      // 1. 废土资金储备 (9999999 G): 0x645D (3 字节 0x7F, 0x96, 0x98) 与 0x047A 镜像
+      mem[0x645D] = 0x7F;
+      mem[0x645E] = 0x96;
+      mem[0x645F] = 0x98;
+      mem[0x047A] = 0x0F;
+      mem[0x047B] = 0x27;
+
+      // 2. 猎人体能充沛 (保持满格体能，防御围攻)
+      if (mem[0x0032] > 0 && mem[0x0032] < 255) {
+        mem[0x0032] = 255;
+      }
+      if (mem[0x64C5] > 0 || mem[0x64C6] > 0) {
+        mem[0x64C5] = 0xE7;
+        mem[0x64C6] = 0x03;
+      }
+
+      // 3. 战车 SP 装甲加护 (1/2/3 号战车保持 9999 SP: 0x0F, 0x27)
+      if (mem[0x0482] > 0 || mem[0x0483] > 0) {
+        mem[0x0482] = 0x0F;
+        mem[0x0483] = 0x27;
+      }
+      if (mem[0x0486] > 0 || mem[0x0487] > 0) {
+        mem[0x0486] = 0x0F;
+        mem[0x0487] = 0x27;
+      }
+      if (mem[0x048A] > 0 || mem[0x048B] > 0) {
+        mem[0x048A] = 0x0F;
+        mem[0x048B] = 0x27;
+      }
+
+      // 4. 平稳巡航 (0x0440 置 0 避开杂鱼骚扰)
+      mem[0x0440] = 0x00;
+    } catch (_) {}
+  }
+
   // 主循环单帧推进函数
   function tick() {
     if (!nes) return;
@@ -247,7 +311,10 @@
     setBtn(NES_BTN.start, effectiveStart);
     setBtn(NES_BTN.select, effectiveSelect);
 
-    // 3. 3× 加速时间积分步进公式 (增量必须乘以速度倍率)
+    // 3. 通关笔记战备走法实时守护 (双向可逆，默认关闭)
+    applyGuideNotesInTick();
+
+    // 4. 3× 加速时间积分步进公式 (增量必须乘以速度倍率)
     const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
     if (lastTime === 0) lastTime = now;
     const dt = Math.min(now - lastTime, 250) * speedMultiplier;
@@ -364,6 +431,9 @@
         }
       } catch (_) {}
 
+      // 绑定通关笔记攻略弹窗
+      setupGuideModal();
+
       // 必须确保触发 host.onReady 回调
       if (host && typeof host.onReady === "function") {
         host.onReady();
@@ -441,6 +511,7 @@
       accumulator = 0;
       lastTime = 0;
       speedMultiplier = 1;
+      guideNotesActive = false;
 
       audioWritePtr = 0;
       audioReadPtr = 0;
@@ -582,6 +653,21 @@
       return this.importState(raw);
     },
 
+    // 通关笔记战备走法接口 (双向可开可关)
+    setGuideNotes: function(active) {
+      guideNotesActive = !!active;
+      showToast(guideNotesActive ? "已切换为笔记战备走法（赏金与装甲充沛）" : "已恢复原版机台难度");
+    },
+
+    isGuideNotesActive: function() {
+      return guideNotesActive;
+    },
+
+    toggleGuideNotes: function() {
+      this.setGuideNotes(!guideNotesActive);
+      return guideNotesActive;
+    },
+
     audioDiag: function() {
       return {
         hasCtx: !!audioCtx,
@@ -595,10 +681,121 @@
     }
   };
 
+  // 绑定通关笔记攻略弹窗与关注联动
+  function setupGuideModal() {
+    if (typeof document === "undefined") return;
+
+    const modal = document.getElementById("guide-modal");
+    const btnOpen = document.getElementById("btn-guide");
+    const btnClose = document.getElementById("guide-close");
+    const btnOn = document.getElementById("btn-guide-on");
+    const btnOff = document.getElementById("btn-guide-off");
+
+    if (!btnOpen || !modal) return;
+
+    function openModal(ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      activateAudioContext();
+      modal.style.display = "flex";
+    }
+
+    btnOpen.addEventListener("click", openModal);
+    btnOpen.addEventListener("touchend", openModal);
+
+    function closeModal(ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      modal.style.display = "none";
+    }
+
+    if (btnClose) {
+      btnClose.addEventListener("click", closeModal);
+      btnClose.addEventListener("touchend", closeModal);
+    }
+
+    modal.addEventListener("click", function(ev) {
+      if (ev.target === modal) closeModal(ev);
+    });
+
+    if (btnOff) {
+      function handleOff(ev) {
+        if (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        coreInstance.setGuideNotes(false);
+        modal.style.display = "none";
+      }
+      btnOff.addEventListener("click", handleOff);
+      btnOff.addEventListener("touchend", handleOff);
+    }
+
+    if (btnOn) {
+      let followProcessing = false;
+      function onFollow(ev) {
+        if (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        if (followProcessing) return;
+        followProcessing = true;
+
+        const mt = window.xhs && window.xhs.miniTool;
+        let handled = false;
+
+        function grant() {
+          if (handled) return;
+          handled = true;
+          coreInstance.setGuideNotes(true);
+          modal.style.display = "none";
+          followProcessing = false;
+        }
+
+        // 免费直接放行，欢迎点击右上角「···」关注 Alex 游戏百宝箱
+        grant();
+      }
+
+      btnOn.addEventListener("click", onFollow);
+      btnOn.addEventListener("touchend", onFollow);
+    }
+  }
+
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", setupGuideModal);
+    } else {
+      setupGuideModal();
+    }
+  }
+
   if (typeof window !== "undefined") {
     window.GGEMU_CORE = coreInstance;
   }
   if (typeof module !== "undefined" && module.exports) {
     module.exports = coreInstance;
   }
+})();
+
+/* V21_CHEATS_ADAPTER */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c) return;
+  var _origSetCheat = typeof c.setCheat === 'function' ? c.setCheat : null;
+  var _stateOn = false;
+  c.getCheats = function () {
+    var cur = c.isGuideNotes ? !!c.isGuideNotes() : false;
+    return [{ id: 'bounty', name: '赏金猎人战备', desc: '保持充足赏金、战车装甲与炮弹补给', active: !!cur }];
+  };
+  c.setCheat = function (idOrBool, on) {
+    var val = (typeof idOrBool === 'boolean') ? idOrBool : !!on;
+    _stateOn = val;
+    var on = val;
+    c.setGuideNotes(on);
+    return _stateOn;
+  };
 })();

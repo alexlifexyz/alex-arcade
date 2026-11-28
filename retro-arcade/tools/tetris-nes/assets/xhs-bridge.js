@@ -4,7 +4,6 @@
  * - 客户端版本：先同步读 window.xhs.launchOptions，读不到再异步 getLaunchOptions；取不到按不支持处理。
  * - 存储：9.46+ 用容器 setStorage / getStorage（data 为 JSON 字符串），浏览器缓存只作低版本兜底。
  * - 振动：9.50+ 用 vibrateShort({ type })。
- * - 关注作者：9.51+ 用 followAuthor。
  * 所有端能力调用都先判空、再捕获失败，普通浏览器里静默降级。
  */
 (function (root, factory) {
@@ -20,7 +19,6 @@
 
   var STORAGE_MIN = 9460;
   var VIBRATE_MIN = 9500;
-  var FOLLOW_MIN = 9510;
   var WINDOW_MIN = 9490;
   var LEADERBOARD_MIN = 9510;
   var CLOUD_STORAGE_MIN = 9510;
@@ -205,24 +203,6 @@
       });
     },
 
-    /** 引导关注当前小工具作者（9.51+）。callback(err, res)，res.follow_status 见官方文档。 */
-    openFollowAuthor: function (callback) {
-      ready().then(function () {
-        if (!can('followAuthor', FOLLOW_MIN)) {
-          if (callback) callback(new Error('followAuthor unavailable'));
-          return;
-        }
-        try {
-          miniTool().followAuthor({
-            success: function (res) { if (callback) callback(null, res); },
-            fail: function (err) { if (callback) callback(err); }
-          });
-        } catch (e) {
-          if (callback) callback(e);
-        }
-      });
-    },
-
     /**
      * 提交排行榜成绩（9.51+ 内测能力）。
      * @param {{ board?: number, score: number }} params
@@ -380,6 +360,61 @@
           var items = Array.isArray(raw) ? raw : (raw ? [raw] : []);
           return Promise.resolve({ items: items });
         }
+      });
+    },
+
+    /**
+     * 获取用户头像与昵称信息 (配合 apiCloudStore 权限)
+     */
+    getUserProfile: function () {
+      return ready().then(function () {
+        var tool = miniTool();
+        if (!tool) {
+          var cached = readLocal('xhs_user_profile');
+          return Promise.resolve(cached);
+        }
+        return new Promise(function (resolve) {
+          if (typeof tool.getUserProfile === 'function') {
+            try {
+              tool.getUserProfile({
+                desc: '用于在全国巅峰排位榜中展示您的头像与昵称',
+                success: function (res) {
+                  var info = res && (res.userInfo || res);
+                  if (info) {
+                    writeLocal('xhs_user_profile', JSON.stringify(info));
+                  }
+                  resolve(info);
+                },
+                fail: function () {
+                  var cached = readLocal('xhs_user_profile');
+                  resolve(cached);
+                }
+              });
+            } catch (e) {
+              resolve(readLocal('xhs_user_profile'));
+            }
+          } else if (typeof tool.getUserInfo === 'function') {
+            try {
+              tool.getUserInfo({
+                success: function (res) {
+                  var info = res && (res.userInfo || res);
+                  if (info) {
+                    writeLocal('xhs_user_profile', JSON.stringify(info));
+                  }
+                  resolve(info);
+                },
+                fail: function () {
+                  var cached = readLocal('xhs_user_profile');
+                  resolve(cached);
+                }
+              });
+            } catch (e) {
+              resolve(readLocal('xhs_user_profile'));
+            }
+          } else {
+            resolve(readLocal('xhs_user_profile'));
+          }
+        });
       });
     }
   };

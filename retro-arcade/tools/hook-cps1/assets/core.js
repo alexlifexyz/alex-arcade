@@ -68,6 +68,7 @@
     x: 16,        // 连发（高频自动攻击）
     start: 64,    // 开始
     coin: 128,    // 投币
+    select: 128,  // 投币（外壳 SELECT 键）
     attack: 16,
     jump: 32,
     kill: 48,
@@ -86,6 +87,11 @@
   };
 
   let turboCounter = 0;
+  let emuFrameCount = 0;
+  let autoCoinStage = 0; // 0: 待过自检; 1: 正在自动注入首币; 2: 已完成首币与干净标题快照
+  let autoCoinFrames = 0;
+  let cleanStateReady = false;
+  let pendingStartAfterBoot = false;
 
   function computeInputs() {
     let mask = 0;
@@ -347,13 +353,17 @@
   let initialCleanState = null;
 
   function setButton(btnId, isPressed, player) {
-    const isP2 = (player === 2 || String(btnId).startsWith("p2_"));
+    const isP2 = (player === 2 || String(btnId || "").startsWith("p2_"));
     const norm = String(btnId || "").toLowerCase().replace(/^btn-/, "").replace(/^p[12]_/, "");
     const targetState = isP2 ? btnStateP2 : btnState;
     const targetHold = isP2 ? holdBufferP2 : holdBuffer;
     targetState[norm] = !!isPressed;
     if (isPressed) {
       targetHold[norm] = 8;
+      // 若玩家在开机过自检的瞬间提前点下开始键，待首币落下后立即补送开始脉冲
+      if (!isP2 && norm === "start" && autoCoinStage < 2) {
+        pendingStartAfterBoot = true;
+      }
     }
   }
 
@@ -395,6 +405,9 @@
     name: "街机",
     pad: padConfig,
     video: function () {
+      if (orient & 1) {
+        return { w: vidH, h: vidW };
+      }
       return { w: vidW, h: vidH };
     },
     source: function () {
@@ -403,7 +416,11 @@
     boot: function (romBase64, host) {
       try {
         configureAudioSession();
-        const romBytes = base64ToUint8Array(romBase64);
+        const romDataStr = romBase64 || (typeof window !== "undefined" ? window.ROM_DATA : null);
+        if (!romDataStr) {
+          throw new Error("ROM 数据缺失");
+        }
+        const romBytes = base64ToUint8Array(romDataStr);
         const magic = String.fromCharCode(romBytes[0], romBytes[1], romBytes[2], romBytes[3]);
         if (magic !== "GGP1" && magic !== "GGP2") {
           throw new Error("ROM 包格式不对, 请用 build_rom.js 重新打包");
@@ -457,14 +474,19 @@
         }
         imgData = offscreenCtx.createImageData(vidW, vidH);
 
-        // 开机秒开穿透机制：预步进 30 帧加速开机自检，快速直出首屏画面
+        // 先轻量预热 30 帧立即返回首屏，后续自检帧在 tick() 内分片高速跳过（防阻塞主线程）
         for (let f = 0; f < 30; f++) {
           emu.g_frame(0, 0);
         }
         emu.g_frame(0, 1);
         renderFrame();
+        emuFrameCount = 31;
+        autoCoinStage = 0;
+        autoCoinFrames = 0;
+        cleanStateReady = false;
+        pendingStartAfterBoot = false;
 
-        // 缓存干净状态快照供 reset 复位瞬时还原
+        // 先缓存初始快照，待自动越过自检并亮出大标题后刷新为标题干净快照
         initialCleanState = saveNativeState();
       } catch (err) {
         if (host && typeof host.toast === "function") {
@@ -492,6 +514,32 @@
         lastFpsTime = now;
         return;
       }
+
+      // 分片静默跳过前 555 帧硬件自检（黑屏 / 彩块 / RAM OK），避免卡在白屏或误以为按键失灵
+      if (autoCoinStage === 0 && emuFrameCount < 555) {
+        const deadline = Date.now() + 45;
+        let fastSteps = 0;
+        try {
+          while (emuFrameCount < 555 && (fastSteps < 10 || Date.now() < deadline) && fastSteps < 32) {
+            const needRender = (emuFrameCount === 554);
+            emu.g_frame(0, needRender ? 1 : 0);
+            emuFrameCount++;
+            fastSteps++;
+          }
+          if (emuFrameCount >= 555) {
+            autoCoinStage = 1;
+            autoCoinFrames = 0;
+          }
+          renderFrame();
+        } catch (err) {
+          isCrashed = true;
+          console.error("boot fast-forward error:", err);
+        }
+        lastFrameTime = now;
+        accumTime = 0;
+        return;
+      }
+
       const dt = Math.min(now - lastFrameTime, 250) * speedMultiplier;
       lastFrameTime = now;
       accumTime += dt;
@@ -503,7 +551,29 @@
           accumTime -= frameIntervalMs;
           const isLastStep = !(accumTime >= frameIntervalMs && steps + 1 < maxSteps);
 
-          emu.g_frame(computeInputs(), isLastStep ? 1 : 0);
+          let mask = computeInputs();
+          // 刚跨过自检后自动投入第 1 枚币并切换至《Hook》大标题，确保直接按 START 即可开玩
+          if (autoCoinStage === 1) {
+            if (autoCoinFrames < 8) {
+              mask |= 128;
+              autoCoinFrames++;
+            } else if (autoCoinFrames < 28) {
+              autoCoinFrames++;
+            } else {
+              autoCoinStage = 2;
+              if (!cleanStateReady) {
+                initialCleanState = saveNativeState();
+                cleanStateReady = true;
+              }
+              if (pendingStartAfterBoot) {
+                pendingStartAfterBoot = false;
+                holdBuffer.start = 8;
+              }
+            }
+          }
+
+          emu.g_frame(mask, isLastStep ? 1 : 0);
+          emuFrameCount++;
 
           // 递减防漏按键缓冲 (1P & 2P)
           for (const k in holdBuffer) {
@@ -543,6 +613,9 @@
     isMuted: function () {
       return isMuted;
     },
+    isMute: function () {
+      return isMuted;
+    },
     setMute: function (flag) {
       isMuted = !!flag;
       if (masterGainNode) {
@@ -550,7 +623,18 @@
       }
       if (isMuted) {
         ringRead = ringWrite;
+        for (let i = 0; i < RING_SIZE; i++) {
+          ringL[i] = 0;
+          ringR[i] = 0;
+        }
       }
+    },
+    setMuted: function (flag) {
+      this.setMute(flag);
+    },
+    toggleMute: function () {
+      this.setMute(!isMuted);
+      return isMuted;
     },
     audioDiag: function () {
       return {
@@ -576,9 +660,19 @@
         for (const k in holdBuffer) holdBuffer[k] = 0;
         for (const k in btnStateP2) btnStateP2[k] = false;
         for (const k in holdBufferP2) holdBufferP2[k] = 0;
+        pendingStartAfterBoot = false;
 
-        // 步进 15 帧并渲染
-        for (let f = 0; f < 15; f++) {
+        if (cleanStateReady) {
+          emuFrameCount = 585;
+          autoCoinStage = 2;
+        } else {
+          emuFrameCount = 31;
+          autoCoinStage = 0;
+          autoCoinFrames = 0;
+        }
+
+        // 步进 4 帧并渲染
+        for (let f = 0; f < 4; f++) {
           emu.g_frame(0, 0);
         }
         emu.g_frame(0, 1);
@@ -587,6 +681,9 @@
         lastFrameTime = 0;
         accumTime = 0;
         isCrashed = false;
+        if (!isMuted) {
+          activateAudio();
+        }
       } catch (err) {
         console.error("reset error:", err);
       }
@@ -605,7 +702,12 @@
         throw new Error("存档版本不兼容");
       }
       loadNativeState(base64ToUint8Array(stateObj.s));
+      autoCoinStage = 2;
+      pendingStartAfterBoot = false;
       isCrashed = false;
+      if (!isMuted) {
+        activateAudio();
+      }
     },
     setSpeed: function (mult) {
       speedMultiplier = (mult && mult > 1) ? mult : 1;
@@ -613,11 +715,23 @@
     setSpeedMultiplier: function (mult) {
       speedMultiplier = (mult && mult > 1) ? mult : 1;
     },
+    getAudioNode: function () {
+      return masterGainNode || scriptNode || null;
+    },
     connectRecordingAudio: function () {
       if (isMuted) return null;
       activateAudio();
       if (!audioCtx || typeof audioCtx.createMediaStreamDestination !== "function") {
         return null;
+      }
+      let track = null;
+      if (recDest && recDest.stream) {
+        const prevTracks = recDest.stream.getAudioTracks();
+        if (prevTracks && prevTracks.length && prevTracks[0].readyState === "live") {
+          track = prevTracks[0];
+        } else {
+          recDest = null;
+        }
       }
       if (!recDest) {
         try {
@@ -630,7 +744,7 @@
         }
       }
       const tracks = recDest.stream.getAudioTracks();
-      return tracks && tracks.length ? tracks[0] : null;
+      return tracks && tracks.length ? tracks[0] : track;
     },
     legacyState: function () {
       return null;

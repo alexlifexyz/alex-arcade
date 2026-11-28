@@ -1,10 +1,15 @@
-// 官方正统 32 位解谜动作巅峰神作《马里奥对大金刚》(Mario vs. Donkey Kong) 掌机驱动
-// 遵循 AGENTS.md 与 pitfalls.md 规范：红球摇杆 + 钻石四键（跳跃/搬运/视角/辅助）+ 32768 环形缓冲区音频 + 59s 录屏分流 + setButton 标准分发 + 8 帧防漏缓冲 + 纯内存 setRom 复位
+// 《马里奥对大金刚》(Flyeyes 简体中文版) 最新拟物掌机驱动
+// 遵循 AGENTS.md 与 pitfalls.md 避坑准则：纯内存离屏 Canvas + 秒开穿透 + 8 帧防漏缓冲 + setButton 标准分发 + LZString 存档 + 纯内存重挂载复位
 (function() {
   'use strict';
 
   var gba = null;
   var canvas = null;
+  if (typeof document !== 'undefined' && document.createElement) {
+    canvas = document.createElement('canvas');
+    canvas.width = 240;
+    canvas.height = 160;
+  }
   var isMute = false;
   var speedMultiplier = 1;
   var animFrameId = null;
@@ -14,11 +19,10 @@
   var holdBuffers = {};
   var userPressed = {};
 
-  // 1. 初始化掌机按键配置与布局 (严格遵循 diamond 钻石四键规范，GBA 宽屏紧凑自适应，中文胶囊键)
   var padConfig = {
     name: '马里奥对大金刚',
     layout: 'diamond',
-    stick: true,
+    stick: false,
     layoutConfig: {
       screenInset: 22,
       bezelInset: 10,
@@ -26,12 +30,15 @@
       band: 48,
       topPad: 14
     },
-    // 用户专属人机工效标定：下起跳 (B 键映射 GBA 原生 A 键)、右搬运 (A 键映射 GBA 原生 B 键)、上视角 (X 键映射 GBA 原生 R 键)、左辅助 (Y 键映射 GBA 原生 L 键)
     actions: [
-      { id: 'btn-b', key: 'B', label: '跳跃', sub: '确认', color: 'yellow' },
-      { id: 'btn-a', key: 'A', label: '搬运', sub: '攻击', color: 'red' },
-      { id: 'btn-x', key: 'X', label: '视角', sub: '重置', color: 'green' },
-      { id: 'btn-y', key: 'Y', label: '辅助', sub: '提示', color: 'blue' }
+      { id: 'btn-b', key: 'B', label: 'B', color: 'yellow' },
+      { id: 'btn-a', key: 'A', label: 'A', color: 'red' },
+      { id: 'btn-x', key: 'X', label: 'X', color: 'green' },
+      { id: 'btn-y', key: 'Y', label: 'Y', color: 'blue' }
+    ],
+    shoulders: [
+      { id: 'btn-l', label: 'L' },
+      { id: 'btn-r', label: 'R' }
     ],
     capsules: [
       { id: 'btn-select', label: '选择' },
@@ -39,12 +46,6 @@
     ]
   };
 
-  // 2. 键位映射表 (映射至 GBA 硬件键位索引)
-  // 映射定义：
-  // 下 B 键 (yellow) -> 跳跃 / 选单确认 (GBA 原生 A 键，最自然大拇指主落点)
-  // 右 A 键 (red)    -> 搬运钥匙 / 举起抛掷 / 攻击加速 (GBA 原生 B 键)
-  // 上 X 键 (green)  -> 视角平移 / 辅助功能 (GBA 原生 R 键)
-  // 左 Y 键 (blue)   -> 视角平移 / 提示切换 (GBA 原生 L 键)
   function mapButtonToGbaKey(btnId) {
     if (!gba || !gba.keypad) return -1;
     var norm = String(btnId || "").toLowerCase().replace(/^btn-/, "");
@@ -53,23 +54,38 @@
       case 'down': return gba.keypad.DOWN;
       case 'left': return gba.keypad.LEFT;
       case 'right': return gba.keypad.RIGHT;
-      case 'b': return gba.keypad.A;       // 正下方 B 键 -> 跳跃/确认 (GBA 原生 A 键)
-      case 'a': return gba.keypad.B;       // 正右方 A 键 -> 搬运/攻击 (GBA 原生 B 键)
-      case 'x': return gba.keypad.R;       // 正上方 X 键 -> 视角/功能 (GBA 原生 R 键)
-      case 'y': return gba.keypad.L;       // 正左方 Y 键 -> 视角/提示 (GBA 原生 L 键)
-      case 'l': return gba.keypad.L;       // 双肩键 L
-      case 'r': return gba.keypad.R;       // 双肩键 R
-      case 'start': return gba.keypad.START;
-      case 'select': return gba.keypad.SELECT;
+      case 'b': return gba.keypad.A;
+      case 'a': return gba.keypad.B;
+      case 'x': return gba.keypad.R;
+      case 'y': return gba.keypad.L;
       case 'gba-a': return gba.keypad.A;
       case 'gba-b': return gba.keypad.B;
+      case 'l':
       case 'gba-l': return gba.keypad.L;
+      case 'r':
       case 'gba-r': return gba.keypad.R;
+      case 'start': return gba.keypad.START;
+      case 'select': return gba.keypad.SELECT;
       default: return -1;
     }
   }
 
-  // 3. 音频手势激活与录屏流分流
+  function runBootWarmup() {
+    if (!gba || !gba.keypad) return;
+    gba.keypad.currentDown = 0x03FF;
+      for (var f = 0; f < 600; f++) {
+        if (f % 40 < 20) {
+          gba.keypad.currentDown &= ~(1 << gba.keypad.START);
+          gba.keypad.currentDown &= ~(1 << gba.keypad.A);
+        } else {
+          gba.keypad.currentDown |= (1 << gba.keypad.START);
+          gba.keypad.currentDown |= (1 << gba.keypad.A);
+        }
+        gba.step();
+      }
+    gba.keypad.currentDown = 0x03FF;
+  }
+
   var audioPrimes = 0;
   function activateAudio() {
     if (isMute) return;
@@ -104,29 +120,35 @@
       gba.audio.writeEnable(1);
     }
 
-    // 播放 1 个采样的静音 BufferSource，强制激活移动端 WebKit 底层硬件通电
     if (ctx && audioPrimes < 5) {
       audioPrimes++;
       try {
-        var dummy = ctx.createBuffer(1, 1, 44100);
+        var dummy = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
         var src = ctx.createBufferSource();
         src.buffer = dummy;
         src.connect(ctx.destination);
         src.start(0);
       } catch (_) {}
     }
+
+    if (recAudioDest && gba.audio.connectRecordingAudio) {
+      gba.audio.connectRecordingAudio(recAudioDest);
+    }
   }
 
-  // 全手势捕获破冰，杜绝无声
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    ['touchstart', 'touchend', 'touchmove', 'click', 'keydown', 'mousedown'].forEach(function(evt) {
-      document.addEventListener(evt, activateAudio, { capture: true, passive: true });
+    ['touchstart', 'touchend', 'touchmove', 'click', 'keydown', 'pointerdown'].forEach(function(evt) {
+      document.addEventListener(evt, function() {
+        activateAudio();
+      }, { passive: true, once: false });
     });
   }
 
-  // 4. 核心导出驱动实例
   var coreInstance = {
+    id: 'mario-vs-donkey-kong-gba',
+    title: '马里奥对大金刚',
     name: '马里奥对大金刚',
+    padConfig: padConfig,
     pad: padConfig,
 
     video: function() {
@@ -137,111 +159,64 @@
       return canvas;
     },
 
+    ensureFocus: function() {
+      if (typeof window !== 'undefined' && typeof window.focus === 'function') {
+        try { window.focus(); } catch (_) {}
+      }
+    },
+
     boot: function(romData, host) {
       hostCallbacks = host || {};
+      targetRomData = romData || (typeof window !== 'undefined' ? (window.ROM_BUFFER || window.ROM_DATA) : null);
 
-      // 准备离屏/主画布
-      if (!canvas && typeof document !== 'undefined') {
-        canvas = document.getElementById('screen');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.id = 'screen';
-          canvas.width = 240;
-          canvas.height = 160;
-          canvas.style.display = 'none';
-          if (document.body && document.body.appendChild) {
-            document.body.appendChild(canvas);
-          }
-        } else {
-          canvas.width = 240;
-          canvas.height = 160;
-        }
+      if (!canvas && typeof document !== 'undefined' && document.createElement) {
+        canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 160;
       }
 
-      // 实例化 GBA 引擎
-      if (!gba) {
-        gba = new window.GameBoyAdvance();
-        if (canvas) {
-          gba.setCanvas(canvas);
-        }
+      var GBAClass = (typeof window !== 'undefined') ? (window.GameBoyAdvance || window.GBA) : null;
+      if (!GBAClass) {
+        console.error('[GBA CORE] GameBoyAdvance class not found!');
+        return;
       }
 
-      // 读取用户偏好静音设置
       try {
-        var savedMute = localStorage.getItem('mariovsdk_gba_mute') || localStorage.getItem('ggemu_mute');
+        gba = new GBAClass();
+        gba.setCanvas(canvas);
+        if (targetRomData) {
+          gba.setRom(targetRomData);
+        }
+      } catch (e) {
+        console.error('[GBA CORE] 初始化失败:', e);
+        return;
+      }
+
+      try {
+        var savedMute = localStorage.getItem('mario-vs-donkey-kong-gba_mute') || localStorage.getItem('ggemu_mute');
         if (savedMute !== null) {
           isMute = (savedMute === 'true');
         }
-      } catch (e) {}
-      if (gba.audio && gba.audio.setMute) {
-        gba.audio.setMute(isMute);
-      }
+      } catch (_) {}
 
-      // 处理 ROM 数据
-      var targetRom = romData || window.ROM_BUFFER || window.ROM_DATA;
-      if (!targetRom && window.ROM_READY && typeof window.ROM_READY.then === 'function') {
-        window.ROM_READY.then(function(buf) {
-          coreInstance.boot(buf, host);
-        });
-        return;
-      }
-
-      // Base64 解码支持
-      if (typeof targetRom === 'string') {
-        try {
-          var binaryString = atob(targetRom);
-          var len = binaryString.length;
-          var bytes = new Uint8Array(len);
-          for (var i = 0; i < len; i++) {
-            bytes[i] = binaryString.charCodeAt(i);
-          }
-          targetRom = bytes.buffer;
-        } catch (err) {
-          console.error('Base64 ROM 解码失败:', err);
+      if (gba.audio) {
+        if (gba.audio.setMute) gba.audio.setMute(isMute);
+        if (!isMute) {
+          gba.audio.writeEnable(1);
         }
       }
 
-      if (!targetRom) {
-        console.error('未找到有效的 ROM 数据');
-        if (hostCallbacks && hostCallbacks.toast) {
-          hostCallbacks.toast('ROM 数据加载失败');
-        }
-        return;
-      }
+      holdBuffers = {};
+      userPressed = {};
+      runBootWarmup();
 
-      targetRomData = targetRom;
-      var ok = gba.setRom(targetRom);
-      if (!ok) {
-        console.error('GBA 引擎载入 ROM 失败');
-        if (hostCallbacks && hostCallbacks.toast) {
-          hostCallbacks.toast('ROM 校验失败');
-        }
-        return;
-      }
-
-      // 开机轻量预热与秒开穿透：执行步进，直出全彩画面
-      try {
-        for (var f = 0; f < 60; f++) {
-          gba.step();
-        }
-      } catch (errStep) {
-        console.warn('开机预热轻微异常:', errStep);
-      }
-
-      // 确保按键初始化为全部未按下状态 (Active-Low: 0x03FF)
-      if (gba.keypad) {
-        gba.keypad.currentDown = 0x03FF;
-      }
-
-      console.log('马里奥对大金刚 GBA 模拟引擎初始化成功，准备就绪');
       if (hostCallbacks && typeof hostCallbacks.onReady === 'function') {
         hostCallbacks.onReady();
       }
     },
 
-    // 兼容 init 调用
     init: function(gameCanvas) {
-      if (gameCanvas) canvas = gameCanvas;
+      if (gameCanvas && gameCanvas.id !== 'screen') canvas = gameCanvas;
       coreInstance.boot(window.ROM_DATA || window.ROM_BUFFER, {
         onReady: function() {
           if (animFrameId) cancelAnimationFrame(animFrameId);
@@ -249,41 +224,32 @@
             coreInstance.tick();
             animFrameId = requestAnimationFrame(loop);
           }
-          animFrameId = requestAnimationFrame(loop);
+          loop();
         }
       });
     },
 
-    // 一键复位纯内存标准契约 (严禁调用未完成的 gba.reset())
     reset: function() {
       if (!gba) return;
-      console.log('执行马里奥对大金刚内存复位');
-      try {
-        var rom = targetRomData || window.ROM_BUFFER || window.ROM_DATA;
-        if (rom) {
-          gba.setRom(rom);
-        }
-        if (gba.keypad) {
-          gba.keypad.currentDown = 0x03FF;
-        }
-        if (gba.audio && !isMute) {
-          gba.audio.writeEnable(1);
-        }
-        for (var f = 0; f < 60; f++) {
-          gba.step();
-        }
-        console.log('马里奥对大金刚复位成功，直达全彩标题');
-      } catch (e) {
-        console.error('复位失败:', e);
+      if (targetRomData) {
+        gba.setRom(targetRomData);
       }
+      if (gba.keypad) {
+        gba.keypad.currentDown = 0x03FF;
+      }
+      if (gba.audio && !isMute) {
+        gba.audio.writeEnable(1);
+      }
+      holdBuffers = {};
+      userPressed = {};
+      runBootWarmup();
     },
 
-    // 逐帧步进渲染循环 (集成 8 帧按键防漏缓冲)
     tick: function() {
       if (!gba) return;
       try {
-        if (gba.keypad) {
-          for (var k in holdBuffers) {
+        for (var k in holdBuffers) {
+          if (holdBuffers.hasOwnProperty(k)) {
             if (holdBuffers[k] > 0) {
               holdBuffers[k]--;
               if (holdBuffers[k] <= 0 && !userPressed[k]) {
@@ -296,6 +262,10 @@
           }
         }
 
+        if (!isMute && gba.audio && !gba.audio.enabled) {
+          gba.audio.writeEnable(1);
+        }
+
         var steps = Math.max(1, Math.min(speedMultiplier, 3));
         for (var s = 0; s < steps; s++) {
           gba.step();
@@ -303,10 +273,31 @@
       } catch (err) {}
     },
 
-    // 掌机外壳按键核心契约 setButton(btnId, isPressed) - 注入 8 帧触控防漏缓冲
     setButton: function(btnId, pressed) {
       activateAudio();
       var norm = String(btnId || "").toLowerCase().replace(/^btn-/, "");
+
+      if (norm === 'start') {
+        if (pressed) {
+          userPressed['start'] = true;
+          holdBuffers['start'] = 8;
+          userPressed['a'] = true;
+          holdBuffers['a'] = 8;
+          gba.keypad.currentDown &= ~(1 << gba.keypad.START);
+          gba.keypad.currentDown &= ~(1 << gba.keypad.A);
+        } else {
+          userPressed['start'] = false;
+          userPressed['a'] = false;
+          if (!holdBuffers['start'] || holdBuffers['start'] <= 0) {
+            gba.keypad.currentDown |= (1 << gba.keypad.START);
+          }
+          if (!holdBuffers['a'] || holdBuffers['a'] <= 0) {
+            gba.keypad.currentDown |= (1 << gba.keypad.A);
+          }
+        }
+        return;
+      }
+
       var keyIdx = mapButtonToGbaKey(norm);
       if (keyIdx >= 0 && gba && gba.keypad) {
         if (pressed) {
@@ -349,7 +340,7 @@
     setMute: function(mute) {
       isMute = !!mute;
       try {
-        localStorage.setItem('mariovsdk_gba_mute', isMute ? 'true' : 'false');
+        localStorage.setItem('mario-vs-donkey-kong-gba_mute', isMute ? 'true' : 'false');
         localStorage.setItem('ggemu_mute', isMute ? 'true' : 'false');
       } catch (e) {}
       if (gba && gba.audio && gba.audio.setMute) {
@@ -365,8 +356,9 @@
       try {
         var rawState = gba.freeze();
         var jsonStr = JSON.stringify(rawState);
-        if (typeof window.LZString !== 'undefined') {
-          return window.LZString.compressToUTF16(jsonStr);
+        var LZ = (typeof window !== 'undefined' && window.LZString) ? window.LZString : (typeof require !== 'undefined' ? require('../handheld/lzstring.js') : null);
+        if (LZ && typeof LZ.compressToUTF16 === 'function') {
+          return LZ.compressToUTF16(jsonStr);
         }
         return jsonStr;
       } catch (e) {
@@ -379,8 +371,9 @@
       if (!gba || !compressed) return false;
       try {
         var jsonStr = compressed;
-        if (typeof window.LZString !== 'undefined') {
-          var decomp = window.LZString.decompressFromUTF16(compressed);
+        var LZ = (typeof window !== 'undefined' && window.LZString) ? window.LZString : (typeof require !== 'undefined' ? require('../handheld/lzstring.js') : null);
+        if (LZ && typeof LZ.decompressFromUTF16 === 'function') {
+          var decomp = LZ.decompressFromUTF16(compressed);
           if (decomp) jsonStr = decomp;
         }
         var rawState = JSON.parse(jsonStr);

@@ -67,7 +67,8 @@
     a: 48,        // 必杀（攻击+跳跃放血宏 16 | 32）
     x: 16,        // 连发（高频自动攻击）
     start: 64,    // 开始
-    coin: 128,    // 投币
+    coin: 128,
+    select: 128,    // 投币
     attack: 16,
     jump: 32,
     kill: 48,
@@ -400,7 +401,9 @@
     boot: function (romBase64, host) {
       try {
         configureAudioSession();
-        const romBytes = base64ToUint8Array(romBase64);
+        const romDataStr = romBase64 || (typeof window !== "undefined" ? window.ROM_DATA : null);
+        if (!romDataStr) throw new Error("ROM 数据缺失");
+        const romBytes = base64ToUint8Array(romDataStr);
         const magic = String.fromCharCode(romBytes[0], romBytes[1], romBytes[2], romBytes[3]);
         if (magic !== "GGP1" && magic !== "GGP2") {
           throw new Error("ROM 包格式不对, 请用 build_rom.js 重新打包");

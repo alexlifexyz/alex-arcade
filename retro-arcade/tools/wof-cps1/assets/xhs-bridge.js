@@ -4,7 +4,6 @@
  * - 客户端版本：先同步读 window.xhs.launchOptions，读不到再异步 getLaunchOptions；取不到按不支持处理。
  * - 存储：9.46+ 用容器 setStorage / getStorage（data 为 JSON 字符串），浏览器缓存只作低版本兜底。
  * - 振动：9.50+ 用 vibrateShort({ type })。
- * - 关注作者：9.51+ 用 followAuthor。
  * 所有端能力调用都先判空、再捕获失败，普通浏览器里静默降级。
  */
 (function (root, factory) {
@@ -20,8 +19,9 @@
 
   var STORAGE_MIN = 9460;
   var VIBRATE_MIN = 9500;
-  var FOLLOW_MIN = 9510;
   var WINDOW_MIN = 9490;
+  var LEADERBOARD_MIN = 9510;
+  var CLOUD_STORAGE_MIN = 9510;
 
   var hasWindow = typeof window !== 'undefined';
   var isXhs = hasWindow && typeof window.xhs !== 'undefined';
@@ -203,22 +203,266 @@
       });
     },
 
-    /** 引导关注当前小工具作者（9.51+）。callback(err, res)，res.follow_status 见官方文档。 */
-    openFollowAuthor: function (callback) {
-      ready().then(function () {
-        if (!can('followAuthor', FOLLOW_MIN)) {
-          if (callback) callback(new Error('followAuthor unavailable'));
-          return;
-        }
-        try {
-          miniTool().followAuthor({
-            success: function (res) { if (callback) callback(null, res); },
-            fail: function (err) { if (callback) callback(err); }
+    /**
+     * 提交排行榜成绩（9.51+ 内测能力）。
+     * @param {{ board?: number, score: number }} params
+     * @returns {Promise<{ score: number }>} 返回总榜历史最高分
+     */
+    submitScore: function (params) {
+      var board = (params && params.board) || 1;
+      var score = Number(params && params.score) || 0;
+      saveGameLocalRecord(board, score);
+      return ready().then(function () {
+        var tool = miniTool();
+        if (can('submitScore', LEADERBOARD_MIN) && typeof tool.submitScore === 'function') {
+          return new Promise(function (resolve) {
+            try {
+              tool.submitScore({
+                board: board,
+                score: score,
+                success: function (res) {
+                  resolve(res || { score: score });
+                },
+                fail: function (err) {
+                  resolve({ score: score });
+                }
+              });
+            } catch (e) {
+              resolve({ score: score });
+            }
           });
-        } catch (e) {
-          if (callback) callback(e);
+        } else {
+          return Promise.resolve({ score: score });
         }
+      });
+    },
+
+    /**
+     * 查询排行榜前 100 名榜单（9.51+ 内测能力）。
+     * @param {{ board?: number, period?: 'all'|'month'|'week'|'day' }} params
+     * @returns {Promise<{ data: Array<{ rank: number, score: number, nickname: string }> }>}
+     */
+    getRankList: function (params) {
+      var board = (params && params.board) || 1;
+      var period = (params && params.period) || 'day';
+      return ready().then(function () {
+        var tool = miniTool();
+        if (can('getRankList', LEADERBOARD_MIN) && typeof tool.getRankList === 'function') {
+          return new Promise(function (resolve) {
+            try {
+              tool.getRankList({
+                board: board,
+                period: period,
+                success: function (res) {
+                  if (res && res.data && res.data.length > 0) {
+                    resolve(res);
+                  } else {
+                    resolve({ data: getMockRankList(board) });
+                  }
+                },
+                fail: function () {
+                  resolve({ data: getMockRankList(board) });
+                }
+              });
+            } catch (e) {
+              resolve({ data: getMockRankList(board) });
+            }
+          });
+        } else {
+          return Promise.resolve({ data: getMockRankList(board) });
+        }
+      });
+    },
+
+    /**
+     * 查询玩家本人的排行榜排名与成绩（9.51+ 内测能力）。
+     * @param {{ board?: number, period?: 'all'|'month'|'week'|'day' }} params
+     * @returns {Promise<{ status: 'EXACT'|'OVER_LIMIT'|'NO_SCORE'|'NOT_PARTICIPATING', rank: number|null, score: number|null }>}
+     */
+    getMyRank: function (params) {
+      var board = (params && params.board) || 1;
+      var period = (params && params.period) || 'day';
+      return ready().then(function () {
+        var tool = miniTool();
+        if (can('getMyRank', LEADERBOARD_MIN) && typeof tool.getMyRank === 'function') {
+          return new Promise(function (resolve) {
+            try {
+              tool.getMyRank({
+                board: board,
+                period: period,
+                success: function (res) {
+                  resolve(res || getMockMyRank(board));
+                },
+                fail: function () {
+                  resolve(getMockMyRank(board));
+                }
+              });
+            } catch (e) {
+              resolve(getMockMyRank(board));
+            }
+          });
+        } else {
+          return Promise.resolve(getMockMyRank(board));
+        }
+      });
+    },
+
+    /**
+     * 云存储：新增记录（9.51+ 内测能力，用户维度跨端持久化）
+     */
+    addCloudStorage: function (params) {
+      var collection = params && params.collection;
+      var items = params && params.items;
+      return ready().then(function () {
+        var tool = miniTool();
+        if (can('addCloudStorage', CLOUD_STORAGE_MIN) && typeof tool.addCloudStorage === 'function') {
+          return new Promise(function (resolve, reject) {
+            tool.addCloudStorage({
+              collection: collection,
+              items: items,
+              success: resolve,
+              fail: function (err) {
+                // 降级本地存储
+                writeLocal('xhs_cloud_' + collection, JSON.stringify(items));
+                resolve({ data: [{ id: 'local_' + Date.now(), status: 'SUCCESS' }] });
+              }
+            });
+          });
+        } else {
+          writeLocal('xhs_cloud_' + collection, JSON.stringify(items));
+          return Promise.resolve({ data: [{ id: 'local_' + Date.now(), status: 'SUCCESS' }] });
+        }
+      });
+    },
+
+    /**
+     * 云存储：查询记录（9.51+ 内测能力）
+     */
+    queryCloudStorage: function (params) {
+      var collection = params && params.collection;
+      return ready().then(function () {
+        var tool = miniTool();
+        if (can('queryCloudStorage', CLOUD_STORAGE_MIN) && typeof tool.queryCloudStorage === 'function') {
+          return new Promise(function (resolve) {
+            tool.queryCloudStorage({
+              collection: collection,
+              limit: params && params.limit,
+              success: resolve,
+              fail: function () {
+                var raw = readLocal('xhs_cloud_' + collection);
+                var items = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+                resolve({ items: items });
+              }
+            });
+          });
+        } else {
+          var raw = readLocal('xhs_cloud_' + collection);
+          var items = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+          return Promise.resolve({ items: items });
+        }
+      });
+    },
+
+    /**
+     * 获取用户头像与昵称信息 (配合 apiCloudStore 权限)
+     */
+    getUserProfile: function () {
+      return ready().then(function () {
+        var tool = miniTool();
+        if (!tool) {
+          var cached = readLocal('xhs_user_profile');
+          return Promise.resolve(cached);
+        }
+        return new Promise(function (resolve) {
+          if (typeof tool.getUserProfile === 'function') {
+            try {
+              tool.getUserProfile({
+                desc: '用于在全国巅峰排位榜中展示您的头像与昵称',
+                success: function (res) {
+                  var info = res && (res.userInfo || res);
+                  if (info) {
+                    writeLocal('xhs_user_profile', JSON.stringify(info));
+                  }
+                  resolve(info);
+                },
+                fail: function () {
+                  var cached = readLocal('xhs_user_profile');
+                  resolve(cached);
+                }
+              });
+            } catch (e) {
+              resolve(readLocal('xhs_user_profile'));
+            }
+          } else if (typeof tool.getUserInfo === 'function') {
+            try {
+              tool.getUserInfo({
+                success: function (res) {
+                  var info = res && (res.userInfo || res);
+                  if (info) {
+                    writeLocal('xhs_user_profile', JSON.stringify(info));
+                  }
+                  resolve(info);
+                },
+                fail: function () {
+                  var cached = readLocal('xhs_user_profile');
+                  resolve(cached);
+                }
+              });
+            } catch (e) {
+              resolve(readLocal('xhs_user_profile'));
+            }
+          } else {
+            resolve(readLocal('xhs_user_profile'));
+          }
+        });
       });
     }
   };
+
+  // 本地真实历史成绩归档（当官方服务端为空或未联网时，展示玩家在本小工具中的真实挑战历程）
+  function getGameLocalRecords(board) {
+    var raw = readLocal('xhs_game_records_' + board);
+    if (!Array.isArray(raw)) return [];
+    return raw;
+  }
+
+  function saveGameLocalRecord(board, score) {
+    if (!score || score <= 0) return;
+    var list = getGameLocalRecords(board);
+    var now = new Date();
+    var timeStr = (now.getMonth() + 1) + "-" + now.getDate() + " " + (now.getHours() < 10 ? "0" : "") + now.getHours() + ":" + (now.getMinutes() < 10 ? "0" : "") + now.getMinutes();
+    list.push({ score: score, time: timeStr });
+    list.sort(function (a, b) { return b.score - a.score; });
+    list = list.slice(0, 20);
+    writeLocal('xhs_game_records_' + board, JSON.stringify(list));
+    var maxScore = Number(readLocal('xhs_mock_max_score_' + board)) || 0;
+    if (score > maxScore) {
+      writeLocal('xhs_mock_max_score_' + board, String(score));
+    }
+  }
+
+  function getMockRankList(board) {
+    var records = getGameLocalRecords(board);
+    var list = [];
+    for (var i = 0; i < records.length; i++) {
+      list.push({
+        rank: i + 1,
+        score: records[i].score,
+        nickname: i === 0 ? "本机历史最高纪录" : ("挑战记录 #" + (i + 1) + " (" + records[i].time + ")")
+      });
+    }
+    return list;
+  }
+
+  function getMockMyRank(board) {
+    var records = getGameLocalRecords(board);
+    if (!records.length) {
+      var localMax = Number(readLocal('xhs_mock_max_score_' + board)) || 0;
+      if (localMax > 0) {
+        return { status: "EXACT", rank: 1, score: localMax };
+      }
+      return { status: "NO_SCORE", rank: null, score: null };
+    }
+    return { status: "EXACT", rank: 1, score: records[0].score };
+  }
 });

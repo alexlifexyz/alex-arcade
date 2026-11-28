@@ -1,21 +1,29 @@
-// 官方正统 32 位掌机巅峰神作《宝可梦：绿宝石》(Pokemon Emerald) 掌机驱动
-// 遵循 AGENTS.md 规范：红球摇杆 + 钻石四键 + 双肩键 + 环形缓冲区音频 + 59s 录屏分流
+// 宝可梦绿宝石 (pokemon-emerald-gba) 官方掌机驱动
+// 遵循 AGENTS.md 与 pitfalls.md 避坑准则：纯内存离屏 Canvas + 300 帧 START+A 秒开穿透 + 8 帧防漏缓冲 + 全量按键映射 + LZString 存档 + 读档音频全量唤醒
 (function() {
   'use strict';
 
   var gba = null;
   var canvas = null;
+  if (typeof document !== 'undefined' && document.createElement) {
+    canvas = document.createElement('canvas');
+    canvas.width = 240;
+    canvas.height = 160;
+  }
   var isMute = false;
   var speedMultiplier = 1;
   var animFrameId = null;
   var recAudioDest = null;
   var hostCallbacks = null;
+  var targetRomData = null;
+  var holdBuffers = {};
+  var userPressed = {};
 
   // 1. 初始化掌机按键配置与布局 (严格遵循 diamond 钻石四键规范，GBA 宽屏紧凑自适应，中文胶囊键)
   var padConfig = {
-    name: '宝可梦：绿宝石',
+    name: '宝可梦绿宝石',
     layout: 'diamond',
-    stick: true,
+    stick: false,
     layoutConfig: {
       screenInset: 22,
       bezelInset: 10,
@@ -23,48 +31,47 @@
       band: 48,
       topPad: 14
     },
-    // 人机工效设计：
-    // 正下方黄色 B 键：对话 / 调查 / 选招 / 确认（映射至 GBA 原生 A 键，大拇指最自然落点）
-    // 正右方红色 A 键：取消 / 穿风速鞋按住奔跑（映射至 GBA 原生 B 键）
-    // 正上方绿色 X 键：快捷道具一键使用（映射至 GBA 原生 SELECT 键）
-    // 正左方蓝色 Y 键：呼出主菜单（映射至 GBA 原生 START 键）
     actions: [
-      { id: 'btn-b', key: 'B', label: '确认', sub: '对话', color: 'yellow' },
-      { id: 'btn-a', key: 'A', label: '取消', sub: '奔跑', color: 'red' },
-      { id: 'btn-x', key: 'X', label: '道具', sub: '快捷', color: 'green' },
-      { id: 'btn-y', key: 'Y', label: '菜单', sub: '主单', color: 'blue' }
+      { id: 'btn-b', key: 'B', label: 'B', color: 'yellow' },
+      { id: 'btn-a', key: 'A', label: 'A', color: 'red' },
+      { id: 'btn-x', key: 'X', label: 'X', color: 'green' },
+      { id: 'btn-y', key: 'Y', label: 'Y', color: 'blue' }
     ],
     shoulders: [
-      { id: 'btn-l', label: 'L 翻页' },
-      { id: 'btn-r', label: 'R 翻页' }
+      { id: 'btn-l', label: 'L' },
+      { id: 'btn-r', label: 'R' }
     ],
     capsules: [
-      { id: 'btn-select', label: '道具' },
-      { id: 'btn-start', label: '菜单' }
+      { id: 'btn-select', label: '选择' },
+      { id: 'btn-start', label: '开始' }
     ]
   };
 
   // 2. 键位映射表 (映射至 GBA 硬件键位索引)
-  function mapButtonToGbaKey(rawBtnId) {
+  function mapButtonToGbaKey(btnId) {
     if (!gba || !gba.keypad) return -1;
-    var norm = String(rawBtnId || "").toLowerCase().replace(/^btn-/, "");
+    var norm = String(btnId || "").toLowerCase().replace(/^btn-/, "");
     switch (norm) {
       case 'up': return gba.keypad.UP;
       case 'down': return gba.keypad.DOWN;
       case 'left': return gba.keypad.LEFT;
       case 'right': return gba.keypad.RIGHT;
-      case 'b': return gba.keypad.A;       // 正下方黄色 B 键 -> 对话 / 调查 / 选招 / 确认 (GBA 原生 A 键)
-      case 'a': return gba.keypad.B;       // 正右方红色 A 键 -> 取消 / 风速鞋奔跑 (GBA 原生 B 键)
-      case 'x': return gba.keypad.SELECT;  // 正上方绿色 X 键 -> 快捷道具一键使用 (GBA 原生 SELECT 键)
-      case 'y': return gba.keypad.START;   // 正左方蓝色 Y 键 -> 呼出主菜单 (GBA 原生 START 键)
-      case 'start': return gba.keypad.START;
-      case 'select': return gba.keypad.SELECT;
-      case 'l': return gba.keypad.L;       // 顶部左肩键 L
-      case 'r': return gba.keypad.R;       // 顶部右肩键 R
+      // 四键超任模式：正下方 B 键对齐 GBA A 键 (黄金人机工效落点，选单确认与对话)
+      case 'b': return gba.keypad.A;
+      case 'a': return gba.keypad.B;
+      case 'x': return gba.keypad.SELECT;
+      case 'y': return gba.keypad.START;
+      // GBA 双大键模式
       case 'gba-a': return gba.keypad.A;
       case 'gba-b': return gba.keypad.B;
+      // 肩键
+      case 'l':
       case 'gba-l': return gba.keypad.L;
+      case 'r':
       case 'gba-r': return gba.keypad.R;
+      // 功能键
+      case 'start': return gba.keypad.START;
+      case 'select': return gba.keypad.SELECT;
       default: return -1;
     }
   }
@@ -108,10 +115,11 @@
     if (ctx && audioPrimes < 5) {
       audioPrimes++;
       try {
-        var dummy = ctx.createBufferSource();
-        dummy.buffer = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
-        dummy.connect(ctx.destination);
-        dummy.start(0);
+        var dummy = ctx.createBuffer(1, 1, 44100);
+        var src = ctx.createBufferSource();
+        src.buffer = dummy;
+        src.connect(ctx.destination);
+        src.start(0);
       } catch (_) {}
     }
 
@@ -120,17 +128,21 @@
     }
   }
 
-  // 绑定全手势捕获破冰
+  // 全手势捕获破冰，杜绝无声
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    ["touchstart", "touchend", "touchmove", "click", "keydown", "mousedown"].forEach(function(evt) {
-      document.addEventListener(evt, activateAudio, { capture: true, passive: true });
+    ['touchstart', 'touchend', 'touchmove', 'click', 'keydown', 'pointerdown'].forEach(function(evt) {
+      document.addEventListener(evt, function() {
+        activateAudio();
+      }, { passive: true, once: false });
     });
   }
 
-  // 4. 核心驱动对外接口
+  // 4. 导出符合掌机外壳契约的标准对象
   var coreInstance = {
-    name: '宝可梦：绿宝石',
-    pad: padConfig,
+    id: 'pokemon-emerald-gba',
+    title: '宝可梦：绿宝石',
+    name: '宝可梦绿宝石',
+    padConfig: padConfig,
 
     video: function() {
       return { w: 240, h: 160 };
@@ -140,110 +152,59 @@
       return canvas;
     },
 
+    pad: padConfig,
+
     boot: function(romData, host) {
       hostCallbacks = host || {};
+      targetRomData = romData || (typeof window !== 'undefined' ? (window.ROM_BUFFER || window.ROM_DATA) : null);
 
-      // 准备离屏/主画布
-      if (!canvas && typeof document !== 'undefined') {
-        canvas = document.getElementById('screen');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.id = 'screen';
-          canvas.width = 240;
-          canvas.height = 160;
-          canvas.style.display = 'none';
-          if (document.body && document.body.appendChild) {
-            document.body.appendChild(canvas);
-          }
-        } else {
-          canvas.width = 240;
-          canvas.height = 160;
-        }
+      if (!canvas && typeof document !== 'undefined' && document.createElement) {
+        canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 160;
       }
 
-      // 实例化 GBA 引擎
-      if (!gba) {
-        gba = new window.GameBoyAdvance();
-        if (canvas) {
-          gba.setCanvas(canvas);
-        }
+      var GBAClass = (typeof window !== 'undefined' && window.GameBoyAdvance) ? window.GameBoyAdvance : null;
+      if (!GBAClass) {
+        console.error('[GBA CORE] GameBoyAdvance class not found!');
+        return;
       }
 
-      // 读取用户偏好静音设置
       try {
-        var savedMute = localStorage.getItem('pokemon_emerald_mute') || localStorage.getItem('ggemu_mute');
-        if (savedMute !== null) {
-          isMute = (savedMute === 'true');
-        }
-      } catch (e) {}
-      if (gba.audio && gba.audio.setMute) {
+        gba = new GBAClass();
+        gba.setCanvas(canvas);
+        gba.setRom(targetRomData);
+      } catch (e) {
+        console.error('[GBA CORE] 初始化内核失败:', e);
+        return;
+      }
+
+      if (gba.audio) {
         gba.audio.setMute(isMute);
-      }
-
-      // 处理 ROM 数据加载
-      var targetRom = romData || window.ROM_DATA || window.ROM_BUFFER;
-      if (!targetRom && window.ROM_READY && typeof window.ROM_READY.then === 'function') {
-        window.ROM_READY.then(function(buf) {
-          coreInstance.boot(buf, host);
-        });
-        return;
-      }
-
-      // Base64 解码支持
-      if (typeof targetRom === 'string') {
-        try {
-          var binaryString = atob(targetRom);
-          var len = binaryString.length;
-          var bytes = new Uint8Array(len);
-          for (var i = 0; i < len; i++) {
-            bytes[i] = binaryString.charCodeAt(i);
-          }
-          targetRom = bytes.buffer;
-        } catch (err) {
-          console.error('Base64 ROM 解码失败:', err);
+        if (!isMute) {
+          gba.audio.writeEnable(1);
         }
       }
 
-      if (!targetRom) {
-        console.error('未找到有效的 ROM 数据');
-        if (hostCallbacks && hostCallbacks.toast) {
-          hostCallbacks.toast('ROM 数据加载失败');
+      // 秒开穿透步进：300 帧交替注入 START + A 脉冲，直出全彩选单/标题画面
+      for (var f = 0; f < 300; f++) {
+        if (f % 40 < 20) {
+          gba.keypad.currentDown &= ~(1 << gba.keypad.START);
+          gba.keypad.currentDown &= ~(1 << gba.keypad.A);
+        } else {
+          gba.keypad.currentDown |= (1 << gba.keypad.START);
+          gba.keypad.currentDown |= (1 << gba.keypad.A);
         }
-        return;
+        gba.step();
       }
 
-      var ok = gba.setRom(targetRom);
-      if (!ok) {
-        console.error('GBA 引擎载入 ROM 失败');
-        if (hostCallbacks && hostCallbacks.toast) {
-          hostCallbacks.toast('ROM 校验失败');
-        }
-        return;
-      }
-
-      // 开机秒开穿透：执行轻量预热步进，直达 Game Freak 星星聚集全彩开场
-      try {
-        for (var f = 0; f < 120; f++) {
-          gba.step();
-        }
-      } catch (errStep) {
-        console.warn('开机预热轻微异常:', errStep);
-      }
-
-      // 确保按键初始化为全部未按下状态 (Active-Low: 0x03FF)
-      if (gba.keypad) {
-        gba.keypad.currentDown = 0x03FF;
-      }
-
-      console.log('宝可梦：绿宝石 GBA 引擎初始化成功，准备就绪');
       if (hostCallbacks && typeof hostCallbacks.onReady === 'function') {
         hostCallbacks.onReady();
       }
     },
 
-    // 兼容 init 调用
     init: function(gameCanvas) {
-      if (gameCanvas) canvas = gameCanvas;
+      if (gameCanvas && gameCanvas.id !== 'screen') canvas = gameCanvas;
       coreInstance.boot(window.ROM_DATA || window.ROM_BUFFER, {
         onReady: function() {
           if (animFrameId) cancelAnimationFrame(animFrameId);
@@ -251,54 +212,114 @@
             coreInstance.tick();
             animFrameId = requestAnimationFrame(loop);
           }
-          animFrameId = requestAnimationFrame(loop);
+          loop();
         }
       });
     },
 
-    // 一键复位纯内存标准契约
     reset: function() {
       if (!gba) return;
-      try {
-        if (gba.audio) gba.audio.writeEnable(1);
-        var rom = window.ROM_DATA || window.ROM_BUFFER;
-        if (rom) {
-          gba.setRom(rom);
-        }
-        if (gba.keypad) {
-          gba.keypad.currentDown = 0x03FF;
-        }
-        for (var f = 0; f < 120; f++) {
-          gba.step();
-        }
-        console.log('宝可梦：绿宝石 一键复位重启成功');
-      } catch (e) {
-        console.warn('reset warning:', e);
+      if (targetRomData) {
+        gba.setRom(targetRomData);
       }
-    },
-
-    // 帧步进接口 (由 shell.js 的 Ae() 循环每帧调用)
-    tick: function() {
-      if (!gba) return;
-      var steps = speedMultiplier || 1;
-      for (var s = 0; s < steps; s++) {
+      if (gba.keypad) {
+        gba.keypad.currentDown = 0x03FF;
+      }
+      if (gba.audio && !isMute) {
+        gba.audio.writeEnable(1);
+      }
+      holdBuffers = {};
+      userPressed = {};
+      for (var f = 0; f < 300; f++) {
+        if (f % 40 < 20) {
+          gba.keypad.currentDown &= ~(1 << gba.keypad.START);
+          gba.keypad.currentDown &= ~(1 << gba.keypad.A);
+        } else {
+          gba.keypad.currentDown |= (1 << gba.keypad.START);
+          gba.keypad.currentDown |= (1 << gba.keypad.A);
+        }
         gba.step();
       }
     },
 
-    // 按键输入分发 (遵循 GBA 硬件 Active-Low 规范)
+    tick: function() {
+      if (!gba) return;
+      try {
+        // 处理按键缓冲防漏帧 (8 帧维持)
+        for (var k in holdBuffers) {
+          if (holdBuffers.hasOwnProperty(k)) {
+            if (holdBuffers[k] > 0) {
+              holdBuffers[k]--;
+              if (holdBuffers[k] <= 0 && !userPressed[k]) {
+                var idx = mapButtonToGbaKey(k);
+                if (idx >= 0) {
+                  gba.keypad.currentDown |= (1 << idx);
+                }
+              }
+            }
+          }
+        }
+
+        // 持续守护内核音频使能
+        if (!isMute && gba && gba.audio && !gba.audio.enabled) {
+          gba.audio.writeEnable(1);
+        }
+
+        var steps = Math.max(1, Math.min(speedMultiplier, 3));
+        for (var s = 0; s < steps; s++) {
+          gba.step();
+        }
+      } catch (err) {}
+    },
+
+    // 标准按键输入分发接口 (8 帧触控防漏缓冲 + Active-Low 电平)
     setButton: function(btnId, pressed) {
       activateAudio();
+      var norm = String(btnId || "").toLowerCase().replace(/^btn-/, "");
 
-      var keyIndex = mapButtonToGbaKey(btnId);
-      if (keyIndex >= 0 && gba && gba.keypad) {
-        // GBA 硬件 KEYINPUT: 0 代表按下，1 代表松开
+      // START 键注入 A 键确认双保险
+      if (norm === 'start') {
         if (pressed) {
-          gba.keypad.currentDown &= ~(1 << keyIndex);
+          userPressed['start'] = true;
+          holdBuffers['start'] = 8;
+          userPressed['a'] = true;
+          holdBuffers['a'] = 8;
+          gba.keypad.currentDown &= ~(1 << gba.keypad.START);
+          gba.keypad.currentDown &= ~(1 << gba.keypad.A);
         } else {
-          gba.keypad.currentDown |= (1 << keyIndex);
+          userPressed['start'] = false;
+          userPressed['a'] = false;
+          if (holdBuffers['start'] <= 0) {
+            gba.keypad.currentDown |= (1 << gba.keypad.START);
+          }
+          if (holdBuffers['a'] <= 0) {
+            gba.keypad.currentDown |= (1 << gba.keypad.A);
+          }
+        }
+        return;
+      }
+
+      var keyIdx = mapButtonToGbaKey(norm);
+      if (keyIdx >= 0 && gba && gba.keypad) {
+        if (pressed) {
+          userPressed[norm] = true;
+          holdBuffers[norm] = 8;
+          gba.keypad.currentDown &= ~(1 << keyIdx);
+        } else {
+          userPressed[norm] = false;
+          if (!holdBuffers[norm] || holdBuffers[norm] <= 0) {
+            gba.keypad.currentDown |= (1 << keyIdx);
+          }
         }
       }
+    },
+
+    buttonDown: function(btnId) {
+      coreInstance.setButton(btnId, true);
+    },
+
+    buttonUp: function(btnId) {
+      coreInstance.setButton(btnId, false);
     },
 
     setSpeed: function(mul) {
@@ -309,6 +330,10 @@
       speedMultiplier = mul || 1;
     },
 
+    isMuted: function() {
+      return isMute;
+    },
+
     setMuted: function(mute) {
       coreInstance.setMute(mute);
     },
@@ -316,122 +341,120 @@
     setMute: function(mute) {
       isMute = !!mute;
       try {
-        localStorage.setItem('pokemon_emerald_mute', String(isMute));
-        localStorage.setItem('ggemu_mute', String(isMute));
+        localStorage.setItem('pokemon-emerald-gba_mute', isMute ? 'true' : 'false');
+        localStorage.setItem('ggemu_mute', isMute ? 'true' : 'false');
       } catch (e) {}
       if (gba && gba.audio && gba.audio.setMute) {
         gba.audio.setMute(isMute);
       }
+      if (!isMute) {
+        activateAudio();
+      }
     },
 
-    isMuted: function() {
-      return isMute;
+    exportState: function() {
+      if (!gba) return null;
+      try {
+        var rawState = gba.freeze();
+        var jsonStr = JSON.stringify(rawState);
+        var LZ = (typeof window !== 'undefined' && window.LZString) ? window.LZString : (typeof require !== 'undefined' ? require('../handheld/lzstring.js') : null);
+        if (LZ && typeof LZ.compressToUTF16 === 'function') {
+          return LZ.compressToUTF16(jsonStr);
+        }
+        return jsonStr;
+      } catch (e) {
+        console.error('存档导出失败:', e);
+        return null;
+      }
+    },
+
+    importState: function(compressed) {
+      if (!gba || !compressed) return false;
+      try {
+        var rawState = null;
+        if (typeof compressed === 'object') {
+          rawState = compressed;
+        } else {
+          var jsonStr = compressed;
+          var LZ = (typeof window !== 'undefined' && window.LZString) ? window.LZString : (typeof require !== 'undefined' ? require('../handheld/lzstring.js') : null);
+          if (LZ && typeof LZ.decompressFromUTF16 === 'function') {
+            try {
+              var decomp = LZ.decompressFromUTF16(compressed);
+              if (decomp && (decomp.charAt(0) === '{' || decomp.charAt(0) === '[')) {
+                jsonStr = decomp;
+              }
+            } catch (_) {}
+          }
+          if (LZ && typeof LZ.decompressFromBase64 === 'function') {
+            try {
+              var decompB64 = LZ.decompressFromBase64(compressed);
+              if (decompB64 && (decompB64.charAt(0) === '{' || decompB64.charAt(0) === '[')) {
+                jsonStr = decompB64;
+              }
+            } catch (_) {}
+          }
+          var parsed = JSON.parse(jsonStr);
+          if (parsed && parsed.state) {
+            rawState = parsed.state;
+          } else {
+            rawState = parsed;
+          }
+        }
+        gba.defrost(rawState);
+
+        // 关键修复：GBA 快照恢复后重新同步音频控制寄存器并全量唤醒 WebAudio (避坑准则第 14、19 条)
+        if (gba.audio && !isMute) {
+          var io = gba.mmu ? gba.mmu.io : gba.io;
+          if (io && io.registers) {
+            if (io.SOUNDCNT_LO !== undefined) gba.audio.writeSoundControlLo(io.registers[io.SOUNDCNT_LO >> 1]);
+            if (io.SOUNDCNT_HI !== undefined) gba.audio.writeSoundControlHi(io.registers[io.SOUNDCNT_HI >> 1]);
+          }
+          gba.audio.writeEnable(1);
+          if (gba.audio.context && gba.audio.context.state !== "running") {
+            gba.audio.context.resume().catch(function() {});
+          }
+        }
+        return true;
+      } catch (e) {
+        console.error('存档读入失败:', e);
+        return false;
+      }
     },
 
     connectRecordingAudio: function(destNode) {
       activateAudio();
       if (!gba || !gba.audio) return null;
-      var ctx = gba.audio.context;
-      if (ctx && ctx.state !== "running") {
-        ctx.resume().catch(function() {});
-      }
-      if (gba.audio && !gba.audio.enabled) {
-        gba.audio.writeEnable(1);
-      }
-      if (destNode) {
-        recAudioDest = destNode;
-        if (gba.audio.connectRecordingAudio) {
-          gba.audio.connectRecordingAudio(destNode);
+
+      if (!destNode && typeof AudioContext !== "undefined" && gba.audio.context) {
+        if (!recAudioDest) {
+          recAudioDest = gba.audio.context.createMediaStreamDestination();
         }
-        return null;
+        destNode = recAudioDest;
       }
-      if (!ctx || typeof ctx.createMediaStreamDestination !== "function") {
-        return null;
+
+      if (gba.audio.connectRecordingAudio && destNode) {
+        gba.audio.connectRecordingAudio(destNode);
       }
-      try {
-        var dest = ctx.createMediaStreamDestination();
-        if (gba.audio.jsAudio) {
-          gba.audio.jsAudio.connect(dest);
+
+      if (destNode && destNode.stream) {
+        var tracks = destNode.stream.getAudioTracks();
+        if (tracks && tracks.length > 0) {
+          return tracks[0];
         }
-        var tracks = dest.stream.getAudioTracks();
-        return tracks && tracks.length ? tracks[0] : null;
-      } catch (err) {
-        console.error("接入录制音轨失败:", err);
-        return null;
       }
+      return null;
     },
 
-    activateAudio: function() {
-      activateAudio();
-    },
-
-    resumeAudio: function() {
-      activateAudio();
-    },
-
+    activateAudio: activateAudio,
+    resumeAudio: activateAudio,
     audioDiag: function() {
-      var ctx = gba && gba.audio ? gba.audio.context : null;
       return {
-        ok: !!ctx && ctx.state === "running",
-        contextState: ctx ? ctx.state : "none",
-        sampleRate: ctx ? ctx.sampleRate : 0,
-        nodeAttached: !!(gba && gba.audio && gba.audio.jsAudio),
-        primes: audioPrimes
+        isMute: isMute,
+        hasGba: !!gba,
+        hasAudio: !!(gba && gba.audio),
+        ctxState: (gba && gba.audio && gba.audio.context) ? gba.audio.context.state : "none",
+        enabled: (gba && gba.audio) ? gba.audio.enabled : false
       };
-    },
-
-    exportState: function() {
-      if (!gba) throw new Error('游戏未运行');
-      return JSON.stringify({
-        v: 1,
-        sys: 'pokemon-emerald-gba',
-        t: Date.now(),
-        state: coreInstance.saveState()
-      });
-    },
-
-    importState: function(stateStr) {
-      if (!gba) throw new Error('游戏未运行');
-      var obj = typeof stateStr === 'string' ? JSON.parse(stateStr) : stateStr;
-      if (obj.sys !== 'pokemon-emerald-gba' || !obj.state) {
-        throw new Error('存档格式不兼容');
-      }
-      var ok = coreInstance.loadState(obj.state);
-      if (!ok) throw new Error('读档失败');
-      return true;
-    },
-
-    saveState: function() {
-      if (!gba) return null;
-      try {
-        var state = gba.freeze();
-        var jsonStr = JSON.stringify(state);
-        if (typeof window !== "undefined" && window.LZString && window.LZString.compressToBase64) {
-          return window.LZString.compressToBase64(jsonStr);
-        }
-        return jsonStr;
-      } catch (e) {
-        console.error('即时存档失败:', e);
-        return null;
-      }
-    },
-
-    loadState: function(compressed) {
-      if (!gba || !compressed) return false;
-      try {
-        var jsonStr = compressed;
-        if (typeof window !== "undefined" && window.LZString && window.LZString.decompressFromBase64) {
-          var decompB64 = window.LZString.decompressFromBase64(compressed);
-          if (decompB64) jsonStr = decompB64;
-        }
-        var state = JSON.parse(jsonStr);
-        gba.defrost(state);
-        if (gba.audio) gba.audio.writeEnable(1);
-        return true;
-      } catch (e) {
-        console.error('即时读档失败:', e);
-        return false;
-      }
     },
 
     destroy: function() {
@@ -446,7 +469,6 @@
     }
   };
 
-  // 全局挂载内核适配器
   if (typeof window !== 'undefined') {
     window.GGEMU_CORE = coreInstance;
     window.GBA_CORE = coreInstance;

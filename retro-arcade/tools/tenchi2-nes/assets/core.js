@@ -298,16 +298,30 @@
     return inst;
   }
 
-  // 挂载 $5000-$5FFF WRAM 读取支持
+  // 挂载 Mapper 198 ($5000-$5FFF 独立 EXRAM 读写 + bank >= 0x50 高位映射)
   function setupMapperHook(nesInstance) {
     if (!nesInstance || !nesInstance.mmap) return;
-    const origLoad = nesInstance.mmap.load.bind(nesInstance.mmap);
-    nesInstance.mmap.load = function(t) {
+    const mmap = nesInstance.mmap;
+    const exram = new Uint8Array(4096);
+    const origLoad = mmap.load.bind(mmap);
+    const origWrite = mmap.write.bind(mmap);
+    mmap.load = function(t) {
       t &= 65535;
       if (t >= 0x5000 && t < 0x6000) {
-        return this.nes.cpu.mem[t];
+        return exram[t - 0x5000];
       }
       return origLoad(t);
+    };
+    mmap.write = function(t, e) {
+      t &= 65535;
+      if (t >= 0x5000 && t < 0x6000) {
+        exram[t - 0x5000] = e;
+        return;
+      }
+      if ((t & 0xE001) === 0x8001 && (this.command === 6 || this.command === 7) && e >= 0x50) {
+        e &= 0x4F;
+      }
+      return origWrite(t, e);
     };
   }
 
@@ -342,8 +356,8 @@
       layout: "two-button",
       stick: false,
       actions: [
-        { id: "a", key: "A", label: "调查" }, // A 调查 / 对话 / 确认
-        { id: "b", key: "B", label: "菜单" }  // B 取消 / 呼出系统菜单
+        { id: "a", key: "A", label: "A" },
+        { id: "b", key: "B", label: "B" }
       ],
       capsules: [
         { id: "select", label: "选择" },

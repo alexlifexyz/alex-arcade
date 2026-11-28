@@ -591,3 +591,22 @@
     module.exports = coreInstance;
   }
 })();
+
+/* V21_CHEATS_ADAPTER */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c) return;
+  var _origSetCheat = typeof c.setCheat === 'function' ? c.setCheat : null;
+  var _stateOn = false;
+  c.getCheats = function () {
+    var cur = c.isGuideNotes ? !!c.isGuideNotes() : false;
+    return [{ id: 'convoy', name: '吉普车后勤补给', desc: '保持充足战车援军与连发火力，随时可关回原版', active: !!cur }];
+  };
+  c.setCheat = function (idOrBool, on) {
+    var val = (typeof idOrBool === 'boolean') ? idOrBool : !!on;
+    _stateOn = val;
+    var on = val;
+    c.setGuideNotes(on);
+    return _stateOn;
+  };
+})();

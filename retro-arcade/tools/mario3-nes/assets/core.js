@@ -19,8 +19,8 @@
   let isPaused = false;
   let speedMultiplier = 1;
   let turboTick = 0;
-  let infiniteLivesEnabled = false;
-  let racoonFlyAlwaysEnabled = false;
+  let guideNotesEnabled = false;
+  let cachedBinaryRom = null;
 
   // 虚拟按键状态跟踪
   const rawButtons = {
@@ -166,7 +166,7 @@
     }
   });
 
-  // 键盘映射
+  // 键盘映射 (全局监听，纯内存捕获，严禁 focus input)
   const KEY_MAP = {
     KeyW: "up", ArrowUp: "up",
     KeyS: "down", ArrowDown: "down",
@@ -189,8 +189,8 @@
 
   // 掌机外壳规范：两键倾斜布局 (A在右上、B在左下)
   const CAPSULES = [
-    { id: "select", label: "SELECT" },
-    { id: "start", label: "START" }
+    { id: "select", label: "选择" },
+    { id: "start", label: "开始" }
   ];
 
   const ACTIONS = [
@@ -224,7 +224,20 @@
     return s;
   }
 
+  const cheatOpts = { leaf: false, pmeter: false, reserve: false };
+
   function applyResidentCheats() {
+    if (!nes || !nes.cpu || !nes.cpu.mem) return;
+    const mem = nes.cpu.mem;
+    if (guideNotesEnabled || cheatOpts.reserve) {
+      mem[0x0736] = 98;
+    }
+    if (guideNotesEnabled || cheatOpts.leaf) {
+      if (mem[0x00ED] < 3) mem[0x00ED] = 3;
+    }
+    if (guideNotesEnabled || cheatOpts.pmeter) {
+      mem[0x03DD] = 0x7F;
+    }
   }
 
   let lastTime = 0;
@@ -236,6 +249,13 @@
     pad: {
       stick: false,
       layout: "two-button",
+    layoutConfig: {
+      screenInset: 20,
+      bezelInset: 10,
+      bezelAbove: 46,
+      band: 44,
+      topPad: 14
+    },
       actions: ACTIONS,
       geom: { rf: 0.75, dd: 1.5, hit: 12 },
       capsules: CAPSULES
@@ -264,8 +284,8 @@
         });
 
         const romData = (typeof romBase64 === "string") ? romBase64 : window.ROM_DATA;
-        const binaryString = decodeBase64ToBinary(romData);
-        nes.loadROM(binaryString);
+        cachedBinaryRom = decodeBase64ToBinary(romData);
+        nes.loadROM(cachedBinaryRom);
         isBooted = true;
 
         if (host && host.onReady) {
@@ -281,6 +301,28 @@
         if (host && host.toast) {
           host.toast("模拟器启动失败：" + (err && err.message ? err.message : err));
         }
+      }
+    },
+
+    reset: function() {
+      try {
+        if (!nes || !cachedBinaryRom) return;
+        nes.loadROM(cachedBinaryRom);
+        // 清理按键状态
+        for (const k in rawButtons) rawButtons[k] = false;
+        // 运行 25 帧秒开脉冲直出画面
+        for (let i = 0; i < 25; i++) {
+          nes.frame();
+        }
+        activateAudio();
+      } catch (err) {
+        console.error("复位异常:", err);
+      }
+    },
+
+    ensureFocus: function() {
+      if (typeof window.focus === "function") {
+        try { window.focus(); } catch (_) {}
       }
     },
 
@@ -329,9 +371,10 @@
 
     setButton: function(btnId, pressed) {
       activateAudio();
+      const norm = String(btnId || "").toLowerCase().replace(/^btn-/, "");
       const val = !!pressed;
-      if (btnId in rawButtons) {
-        rawButtons[btnId] = val;
+      if (norm in rawButtons) {
+        rawButtons[norm] = val;
       }
     },
 
@@ -339,24 +382,58 @@
       speedMultiplier = speed > 1 ? speed : 1;
     },
 
+    setSpeedMultiplier: function(speed) {
+      this.setSpeed(speed);
+    },
+
     setMuted: function(muted) {
+      this._muted = !!muted;
       if (audioCtx) {
-        if (muted && audioCtx.state === "running") {
+        if (this._muted && audioCtx.state === "running") {
           audioCtx.suspend().catch(function() {});
-        } else if (!muted && audioCtx.state === "suspended") {
+        } else if (!this._muted && audioCtx.state === "suspended") {
           audioCtx.resume().catch(function() {});
         }
       }
+      return this._muted;
     },
 
-    isVipActive: function() {
-      return infiniteLivesEnabled && racoonFlyAlwaysEnabled;
-    },
+    setMute: function(muted) { return this.setMuted(muted); },
+    isMuted: function() { return !!this._muted; },
+    isMute: function() { return !!this._muted; },
 
-    setVipActive: function() {
-      infiniteLivesEnabled = false;
-      racoonFlyAlwaysEnabled = false;
+    setGuideNotes: function(enable) {
+      guideNotesEnabled = !!enable;
       applyResidentCheats();
+      return guideNotesEnabled;
+    },
+
+    isGuideNotes: function() {
+      return guideNotesEnabled;
+    },
+
+    // 兼容历史接口
+    isVipActive: function() {
+      return guideNotesEnabled;
+    },
+
+    setVipActive: function(active) {
+      return this.setGuideNotes(active);
+    },
+
+    getCheats: function() {
+      return [
+        { id: "leaf", name: "超级狸猫叶", desc: "保持飞天狸猫形态，可挥尾攻击与缓降", active: !!cheatOpts.leaf },
+        { id: "pmeter", name: "P槽蓄力起飞", desc: "助跑能量保持饱满，随时展翅升空", active: !!cheatOpts.pmeter },
+        { id: "reserve", name: "蘑菇小屋续关", desc: "保留充足挑战次数，随时可关回原版", active: !!cheatOpts.reserve }
+      ];
+    },
+
+    setCheat: function(id, on) {
+      if (id in cheatOpts) {
+        cheatOpts[id] = !!on;
+        if (on) applyResidentCheats();
+      }
     },
 
     exportState: function() {
@@ -434,4 +511,110 @@
       activateAudio();
     }
   };
+
+  // 绑定通关笔记模态卡片交互
+  function bindGuide() {
+    var modal = document.getElementById("guide-modal");
+    var openBtn = document.getElementById("btn-guide");
+    var closeBtn = document.getElementById("guide-close");
+    var follow = document.getElementById("btn-guide-on");
+    var offBtn = document.getElementById("btn-guide-off");
+    var toastEl = document.getElementById("toast");
+
+    function toast(msg) {
+      if (!toastEl) return;
+      toastEl.textContent = msg;
+      toastEl.className = "toast show";
+      clearTimeout(toastEl._timer);
+      toastEl._timer = setTimeout(function() {
+        toastEl.className = "toast";
+      }, 2000);
+    }
+
+    if (!openBtn || !modal) return;
+
+    function openModal(ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      modal.style.display = "flex";
+    }
+
+    openBtn.addEventListener("click", openModal);
+    openBtn.addEventListener("touchend", openModal);
+
+    if (closeBtn) {
+      closeBtn.addEventListener("click", function(ev) {
+        if (ev) ev.stopPropagation();
+        modal.style.display = "none";
+      });
+      closeBtn.addEventListener("touchend", function(ev) {
+        if (ev) ev.stopPropagation();
+        modal.style.display = "none";
+      });
+    }
+
+    modal.addEventListener("click", function(ev) {
+      if (ev.target === modal) modal.style.display = "none";
+    });
+
+    if (offBtn) {
+      offBtn.addEventListener("click", function(ev) {
+        if (ev) ev.stopPropagation();
+        window.GGEMU_CORE.setGuideNotes(false);
+        toast("已回到原版走法");
+        modal.style.display = "none";
+      });
+      offBtn.addEventListener("touchend", function(ev) {
+        if (ev) ev.stopPropagation();
+        window.GGEMU_CORE.setGuideNotes(false);
+        toast("已回到原版走法");
+        modal.style.display = "none";
+      });
+    }
+
+    if (!follow) return;
+
+    function followStatus(res) {
+      if (!res) return -1;
+      if (typeof res.follow_status === "number") return res.follow_status;
+      if (res.data && typeof res.data.follow_status === "number") return res.data.follow_status;
+      return -1;
+    }
+
+    var followStarted = false;
+    function onFollow(ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      if (followStarted) return;
+      followStarted = true;
+
+      var mt = window.xhs && window.xhs.miniTool;
+      var settled = false;
+
+      function grant() {
+        if (settled) return;
+        settled = true;
+        window.GGEMU_CORE.setGuideNotes(true);
+        toast("笔记走法已打开");
+        modal.style.display = "none";
+        followStarted = false;
+      }
+
+      // 免费直接放行，欢迎点击右上角「···」关注 Alex 游戏百宝箱
+      grant();
+    }
+
+    follow.addEventListener("click", onFollow);
+    follow.addEventListener("touchend", onFollow);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindGuide);
+  } else {
+    bindGuide();
+  }
 })();

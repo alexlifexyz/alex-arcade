@@ -20,6 +20,8 @@ OUT = os.path.join(BASE, "shared", "web", "games.js")
 
 
 def platform_of(tool_id):
+    if "neogeo" in tool_id or tool_id.endswith("-mvs"):
+        return "NeoGeo 街机"
     if tool_id.endswith("-cps1") or tool_id.startswith("klkd"):
         return "CPS1 街机"
     if tool_id.endswith("-ngpc"):
@@ -34,6 +36,8 @@ def platform_of(tool_id):
         return "FC/NES"
     if tool_id.endswith("-sfc"):
         return "SFC"
+    if tool_id.endswith("-md"):
+        return "MD"
     return "经典游戏"
 
 

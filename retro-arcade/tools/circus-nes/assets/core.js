@@ -35,10 +35,10 @@
     isMuted = localStorage.getItem("circus_audio_muted") === "true";
   } catch (_) {}
 
-  // 特权金手指状态 (开机读取持久化记忆)
-  let vipUnlocked = false;
+  // 通关笔记状态 (开机默认关闭原汁原味，支持持久化记忆)
+  let guideActive = false;
   try {
-    vipUnlocked = localStorage.getItem("circus_vip_granted") === "true";
+    guideActive = false;
   } catch (_) {}
 
   // 离线渲染画板
@@ -197,46 +197,38 @@
     right: false
   };
 
-  // Game Genie 密码表 (无敌金钟罩与无限命)
-  const VIP_GENIE_CODES = [
-    "SZETEPSA", // 免疫火圈与火盆碰撞伤害
-    "AEETSVZA", // 免疫空翻与障碍撞击伤害
-    "AAUNLPPA", // 免疫空中与地面判定受创
-    "SXOKYZVG"  // 无限生命 (DEC $60 不生效)
-  ];
+  // Game Genie 密码 (无限生命：DEC $60 不生效，主角失误后始终能够继续登台表演)
+  const GUIDE_GENIE_CODE = "SXOKYZVG";
 
-  function applyVipToNes() {
+  function applyGuideToNes() {
     if (!nes || !nes.gameGenie) return;
-    if (vipUnlocked) {
-      VIP_GENIE_CODES.forEach(code => nes.gameGenie.addCode(code));
+    if (guideActive) {
+      nes.gameGenie.addCode(GUIDE_GENIE_CODE);
       nes.gameGenie.setEnabled(true);
       if (nes.cpu && nes.cpu.mem) {
-        nes.cpu.mem[0x0060] = 99; // HUD 显示 99 命
+        if (nes.cpu.mem[0x0060] < 4) {
+          nes.cpu.mem[0x0060] = 4;
+        }
       }
     } else {
       nes.gameGenie.setEnabled(false);
-      if (nes.cpu && nes.cpu.mem) {
-        if (nes.cpu.mem[0x0060] > 4) {
-          nes.cpu.mem[0x0060] = 4; // 恢复正常 4 命挑战
-        }
-      }
     }
   }
 
-  function setVip(enable, silent) {
-    vipUnlocked = !!enable;
+  function setGuide(enable, silent) {
+    guideActive = !!enable;
     try {
-      localStorage.setItem("circus_vip_granted", vipUnlocked ? "true" : "false");
+      localStorage.setItem("circus_guide_active", guideActive ? "true" : "false");
     } catch (_) {}
-    applyVipToNes();
+    applyGuideToNes();
     if (!silent) {
-      toast(vipUnlocked ? "马戏团 VIP 特权已开启！99命金钟罩守护" : "特权已取消，已恢复正常 4 命挑战！");
+      toast(guideActive ? "已切换为笔记走法" : "已恢复原版玩法");
     }
-    return vipUnlocked;
+    return guideActive;
   }
 
-  function toggleVip() {
-    return setVip(!vipUnlocked);
+  function toggleGuide() {
+    return setGuide(!guideActive);
   }
 
   // 全局暴露 GGEMU_CORE 内核适配器
@@ -281,16 +273,28 @@
       return isMuted;
     },
 
+    setGuide: function (enable, silent) {
+      return setGuide(enable, silent);
+    },
+
+    toggleGuide: function () {
+      return toggleGuide();
+    },
+
+    isGuide: function () {
+      return guideActive;
+    },
+
     setVip: function (enable, silent) {
-      return setVip(enable, silent);
+      return setGuide(enable, silent);
     },
 
     toggleVip: function () {
-      return toggleVip();
+      return toggleGuide();
     },
 
     isVip: function () {
-      return vipUnlocked;
+      return guideActive;
     },
 
     saveState: function () {
@@ -303,7 +307,7 @@
       if (!state) throw new Error("存档格式不兼容");
       nes.fromJSON(state);
       audioReadPtr = audioWritePtr;
-      applyVipToNes();
+      applyGuideToNes();
     },
 
     getState: function () {
@@ -327,7 +331,7 @@
       if (obj && obj.state) {
         nes.fromJSON(obj.state);
         audioReadPtr = audioWritePtr;
-        applyVipToNes();
+        applyGuideToNes();
       } else {
         throw new Error("存档格式错误");
       }
@@ -380,8 +384,8 @@
         const binStr = atob(romB64);
         nes.loadROM(binStr);
 
-        // 应用 VIP 状态 (如果此前已解锁)
-        applyVipToNes();
+        // 应用通关笔记状态 (如果此前已开启)
+        applyGuideToNes();
 
         // 预热步进 10 帧，确保 PPU 调色板与首屏 Tile 加载完毕
         for (let i = 0; i < 10; i++) {
@@ -464,12 +468,10 @@
         accumulator -= FRAME_MS;
         stepCount++;
 
-        // 马戏团特权状态守护
-        if (nes.cpu && nes.cpu.mem) {
-          const mem = nes.cpu.mem;
-          if (vipUnlocked) {
-            mem[0x0060] = 99; // 99 命常驻守护
-            mem[0x000F] = 0;  // 清空受创标志
+        // 通关笔记走法守护 (保持生命数不低于 4 命，确保失误后随时能够重新登台表演)
+        if (guideActive && nes.cpu && nes.cpu.mem) {
+          if (nes.cpu.mem[0x0060] < 4) {
+            nes.cpu.mem[0x0060] = 4;
           }
         }
 
@@ -521,7 +523,7 @@
       if (nes) {
         nes.reset();
         audioReadPtr = audioWritePtr;
-        applyVipToNes();
+        applyGuideToNes();
       }
     },
 
@@ -565,4 +567,113 @@
     t.className = "toast show";
     setTimeout(function () { t.className = "toast"; }, 2500);
   }
+
+  // 攻略笔记弹窗与关注联动 (符合避坑准则与官方规范)
+  function setupGuide() {
+    if (typeof document === 'undefined') return;
+    var modal = document.getElementById('guide-modal');
+    var btnOpen = document.getElementById('btn-guide');
+    var btnClose = document.getElementById('guide-close');
+    var btnOn = document.getElementById('btn-guide-on');
+    var btnOff = document.getElementById('btn-guide-off');
+
+    if (!btnOpen || !modal) return;
+
+    function openModal(ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      modal.style.display = 'flex';
+    }
+
+    btnOpen.addEventListener('click', openModal);
+    btnOpen.addEventListener('touchend', openModal);
+
+    function closeModal(ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      modal.style.display = 'none';
+    }
+
+    if (btnClose) {
+      btnClose.addEventListener('click', closeModal);
+      btnClose.addEventListener('touchend', closeModal);
+    }
+
+    modal.addEventListener('click', function (ev) {
+      if (ev.target === modal) closeModal(ev);
+    });
+
+    if (btnOff) {
+      function handleOff(ev) {
+        if (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        setGuide(false);
+        modal.style.display = 'none';
+      }
+      btnOff.addEventListener('click', handleOff);
+      btnOff.addEventListener('touchend', handleOff);
+    }
+
+    if (btnOn) {
+      var followProcessing = false;
+      function onFollow(ev) {
+        if (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        if (followProcessing) return;
+        followProcessing = true;
+
+        var mt = window.xhs && window.xhs.miniTool;
+        var handled = false;
+
+        function grant() {
+          if (handled) return;
+          handled = true;
+          setGuide(true);
+          modal.style.display = 'none';
+          followProcessing = false;
+        }
+
+        // 免费直接放行，欢迎点击右上角「···」关注 Alex 游戏百宝箱
+        grant();
+      }
+
+      btnOn.addEventListener('click', onFollow);
+      btnOn.addEventListener('touchend', onFollow);
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', setupGuide);
+    } else {
+      setupGuide();
+    }
+  }
 }();
+
+/* V21_CHEATS_ADAPTER */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c) return;
+  var _origSetCheat = typeof c.setCheat === 'function' ? c.setCheat : null;
+  var _stateOn = false;
+  c.getCheats = function () {
+    var cur = c.isGuide ? !!c.isGuide() : false;
+    return [{ id: 'encore', name: '马戏团返场演练', desc: '保留充足登台机会，放心练习跳火圈与走钢丝', active: !!cur }];
+  };
+  c.setCheat = function (idOrBool, on) {
+    var val = (typeof idOrBool === 'boolean') ? idOrBool : !!on;
+    _stateOn = val;
+    var on = val;
+    c.setGuide(on, true);
+    return _stateOn;
+  };
+})();

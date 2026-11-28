@@ -233,19 +233,31 @@
   function tick() {
     if (!nes) return;
 
-    // 1. 胶囊键缓冲衰减
-    const effectiveStart = rawButtons.start || (startHoldFrames > 0);
+    // 1. 胶囊键缓冲衰减 (1P & 2P)
     if (startHoldFrames > 0) startHoldFrames--;
-
-    const effectiveSelect = rawButtons.select || (selectHoldFrames > 0);
     if (selectHoldFrames > 0) selectHoldFrames--;
+    if (startHoldFramesP2 > 0) startHoldFramesP2--;
+    if (selectHoldFramesP2 > 0) selectHoldFramesP2--;
 
-    // 2. 将按键状态写入 NES 控制器
+    const effectiveStart = rawButtons.start || rawButtonsP2.start || (startHoldFrames > 0) || (startHoldFramesP2 > 0);
+    const effectiveSelect = rawButtons.select || rawButtonsP2.select || (selectHoldFrames > 0) || (selectHoldFramesP2 > 0);
+    const effectiveStartP2 = rawButtonsP2.start || (startHoldFramesP2 > 0);
+    const effectiveSelectP2 = rawButtonsP2.select || (selectHoldFramesP2 > 0);
+
+    // 2. 将按键状态写入 NES 控制器 (1P & 2P 双手柄独立)
     const setBtn = (btnIndex, isDown) => {
       if (isDown) {
         nes.buttonDown(1, btnIndex);
       } else {
         nes.buttonUp(1, btnIndex);
+      }
+    };
+
+    const setBtn2 = (btnIndex, isDown) => {
+      if (isDown) {
+        nes.buttonDown(2, btnIndex);
+      } else {
+        nes.buttonUp(2, btnIndex);
       }
     };
 
@@ -257,6 +269,15 @@
     setBtn(NES_BTN.a, rawButtons.a);
     setBtn(NES_BTN.start, effectiveStart);
     setBtn(NES_BTN.select, effectiveSelect);
+
+    setBtn2(NES_BTN.up, rawButtonsP2.up);
+    setBtn2(NES_BTN.down, rawButtonsP2.down);
+    setBtn2(NES_BTN.left, rawButtonsP2.left);
+    setBtn2(NES_BTN.right, rawButtonsP2.right);
+    setBtn2(NES_BTN.b, rawButtonsP2.b);
+    setBtn2(NES_BTN.a, rawButtonsP2.a);
+    setBtn2(NES_BTN.start, effectiveStartP2);
+    setBtn2(NES_BTN.select, effectiveSelectP2);
 
     // 3. 3× 加速时间积分步进 (严格遵循公式: 增量乘以倍率)
     const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
@@ -364,8 +385,11 @@
 
       // 重置按键状态与缓冲
       Object.keys(rawButtons).forEach(k => { rawButtons[k] = false; });
+      Object.keys(rawButtonsP2).forEach(k => { rawButtonsP2[k] = false; });
       startHoldFrames = 0;
       selectHoldFrames = 0;
+      startHoldFramesP2 = 0;
+      selectHoldFramesP2 = 0;
       accumulator = 0;
       lastTime = 0;
       speedMultiplier = 1;

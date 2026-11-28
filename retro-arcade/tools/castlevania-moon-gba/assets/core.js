@@ -196,21 +196,10 @@
     boot: function(romData, host) {
       hostCallbacks = host || {};
 
-      if (!canvas && typeof document !== 'undefined') {
-        canvas = document.getElementById('screen');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.id = 'screen';
-          canvas.width = 240;
-          canvas.height = 160;
-          canvas.style.display = 'none';
-          if (document.body && document.body.appendChild) {
-            document.body.appendChild(canvas);
-          }
-        } else {
-          canvas.width = 240;
-          canvas.height = 160;
-        }
+      if (!canvas && typeof document !== 'undefined' && document.createElement) {
+        canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 160;
       }
 
       if (!gba) {
@@ -593,47 +582,8 @@
         closeModal();
       }
 
-      function deny() {
-        if (settled) return;
-        followStarting = false;
-        if (mt && typeof mt.getFollowStatus === 'function') {
-          try {
-            mt.getFollowStatus({
-              success: function(res) {
-                var st = res && (res.followStatus !== undefined ? res.followStatus : res.status);
-                if (st > 0) {
-                  grant();
-                } else {
-                  showToast('关注作者后即可激活月神护佑');
-                }
-              },
-              fail: function() {
-                showToast('关注作者后即可激活月神护佑');
-              }
-            });
-            return;
-          } catch (_) {}
-        }
-        // 开发预览环境或无桥接环境直接激活体验
-        grant();
-      }
-
-      if (!mt || typeof mt.followAuthor !== 'function') {
-        deny();
-        return;
-      }
-
-      try {
-        var ret = mt.followAuthor({
-          success: function() { grant(); },
-          fail: function() { deny(); }
-        });
-        if (ret && typeof ret.then === 'function') {
-          ret.then(function() { grant(); }, function() { deny(); });
-        }
-      } catch (_) {
-        deny();
-      }
+      // 免费直接放行，欢迎点击右上角「···」关注 Alex 游戏百宝箱
+      grant();
     }
 
     if (btnOn) {
@@ -673,4 +623,23 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = coreInstance;
   }
+})();
+
+/* V21_CHEATS_ADAPTER */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c) return;
+  var _origSetCheat = typeof c.setCheat === 'function' ? c.setCheat : null;
+  var _stateOn = false;
+  c.getCheats = function () {
+    var cur = c.isGuideActive ? !!c.isGuideActive() : false;
+    return [{ id: 'dss', name: '双卡组合加护', desc: '保持魔力与体力充沛，从容挑战恶魔城', active: !!cur }];
+  };
+  c.setCheat = function (idOrBool, on) {
+    var val = (typeof idOrBool === 'boolean') ? idOrBool : !!on;
+    _stateOn = val;
+    var on = val;
+    c.setGuideActive(on);
+    return _stateOn;
+  };
 })();

@@ -21,6 +21,8 @@
   let isPaused = false;
   let turboTimer = 0;
   let speedMultiplier = 1;
+  /* V21_ADVENTURE_CHEATS */
+  const cheatOpts = { axe: false, fruit: false, reserve: false };
   let lastTime = 0;
   let accumulator = 0;
   const FRAME_MS = 1000 / 60;
@@ -384,6 +386,15 @@
       while (accumulator >= FRAME_MS && stepCount < maxSteps) {
         accumulator -= FRAME_MS;
         stepCount++;
+        if (nes.cpu && nes.cpu.mem && (cheatOpts.axe || cheatOpts.fruit || cheatOpts.reserve)) {
+          const mem = nes.cpu.mem;
+          const gm = mem[0x00F8], pa = mem[0x00FC];
+          if ((gm === 3 || gm === 4) && (pa === 0 || pa === 1 || pa === 127)) {
+            if (cheatOpts.reserve && mem[0x003F] < 9) mem[0x003F] = 9;
+            if (cheatOpts.fruit && mem[0x0011] < 8) mem[0x0011] = 8;
+            if (cheatOpts.axe && mem[0x00FD] === 0) mem[0x00FD] = 1;
+          }
+        }
         nes.frame();
       }
 
@@ -402,21 +413,23 @@
 
     setButton: function (btn, down) {
       activateAudio();
+      if (!btn) return;
+      const norm = String(btn || "").toLowerCase().replace(/^btn-/, "");
 
-      if (btn === "start") {
-        rawButtons.start = down;
+      if (norm === "start") {
+        rawButtons.start = !!down;
         if (down) startHoldFrames = 8; // 保底维持 8 帧，确保 100% 触发进关
-      } else if (btn === "select") {
-        rawButtons.select = down;
+      } else if (norm === "select") {
+        rawButtons.select = !!down;
         if (down) selectHoldFrames = 8; // 保底维持 8 帧
-      } else if (btn === "a") {
-        rawButtons.a = down;
-      } else if (btn === "b") {
-        rawButtons.b = down;
-      } else if (btn === "x") {
-        rawButtons.x = down;
-      } else if (rawButtons.hasOwnProperty(btn)) {
-        rawButtons[btn] = down;
+      } else if (norm === "a") {
+        rawButtons.a = !!down;
+      } else if (norm === "b") {
+        rawButtons.b = !!down;
+      } else if (norm === "x") {
+        rawButtons.x = !!down;
+      } else if (rawButtons.hasOwnProperty(norm)) {
+        rawButtons[norm] = !!down;
       }
     },
 
@@ -463,6 +476,15 @@
         nodeAttached: !!audioScriptNode,
         primes: audioPrimes
       };
-    }
+    },
+
+    getCheats: function () {
+      return [
+        { id: 'axe', name: '石斧开局装备', desc: '关卡中保持携带石斧，不必空手闯关', active: !!cheatOpts.axe },
+        { id: 'fruit', name: '热带水果体力', desc: '保持体力槽饱满，避免奔跑途中饥饿掉血', active: !!cheatOpts.fruit },
+        { id: 'reserve', name: '冒险岛续关', desc: '保留充足挑战次数，随时可关回原版难度', active: !!cheatOpts.reserve }
+      ];
+    },
+    setCheat: function (id, on) { if (id in cheatOpts) cheatOpts[id] = !!on; }
   };
 }();

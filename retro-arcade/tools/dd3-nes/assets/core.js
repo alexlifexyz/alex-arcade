@@ -28,10 +28,13 @@
   let isMute = false;
   let speedMultiplier = 1;
 
-  // START / SELECT 8 帧按压缓冲
+  // START / SELECT / 动作键按压缓冲
   let startHoldFrames = 0;
   let selectHoldFrames = 0;
+  let punchHoldFrames = 0;
+  let kickHoldFrames = 0;
   let jumpHoldFrames = 0;
+  let cachedRomData = null;
 
   // 旋风腿智能宏
   let spMacroTick = -1;
@@ -200,14 +203,22 @@
   function tick() {
     if (!isBooted || isPaused) return;
 
-    // 1. 8 帧按键防漏缓冲
-    const effectiveStart = rawButtons.start || (startHoldFrames > 0);
+    // 1. 8 帧按键防漏缓冲 (1P & 2P)
     if (startHoldFrames > 0) startHoldFrames--;
-
-    const effectiveSelect = rawButtons.select || (selectHoldFrames > 0);
     if (selectHoldFrames > 0) selectHoldFrames--;
+    if (startHoldFramesP2 > 0) startHoldFramesP2--;
+    if (selectHoldFramesP2 > 0) selectHoldFramesP2--;
 
-    // 2. 跳跃 6 帧脉冲缓冲
+    const effectiveStart = rawButtons.start || rawButtonsP2.start || (startHoldFrames > 0) || (startHoldFramesP2 > 0);
+    const effectiveSelect = rawButtons.select || rawButtonsP2.select || (selectHoldFrames > 0) || (selectHoldFramesP2 > 0);
+    const effectiveStartP2 = rawButtonsP2.start || (startHoldFramesP2 > 0);
+    const effectiveSelectP2 = rawButtonsP2.select || (selectHoldFramesP2 > 0);
+
+    // 2. 动作与跳跃脉冲缓冲
+    const effectivePunch = rawButtons.punch || (punchHoldFrames > 0);
+    if (punchHoldFrames > 0) punchHoldFrames--;
+    const effectiveKick = rawButtons.kick || (kickHoldFrames > 0);
+    if (kickHoldFrames > 0) kickHoldFrames--;
     const effectiveJump = rawButtons.jump || (jumpHoldFrames > 0);
     if (jumpHoldFrames > 0) jumpHoldFrames--;
 
@@ -240,12 +251,20 @@
       }
     }
 
-    // 4. 将按键状态写入 NES 控制器
+    // 4. 将按键状态写入 NES 控制器 (1P & 2P 双手柄独立)
     const setBtn = (btnIndex, isDown) => {
       if (isDown) {
         nes.buttonDown(1, btnIndex);
       } else {
         nes.buttonUp(1, btnIndex);
+      }
+    };
+
+    const setBtn2 = (btnIndex, isDown) => {
+      if (isDown) {
+        nes.buttonDown(2, btnIndex);
+      } else {
+        nes.buttonUp(2, btnIndex);
       }
     };
 
@@ -257,12 +276,24 @@
     setBtn(NES_BTN.select, effectiveSelect);
 
     // NES A 键 (原版双截龙3卡带：A = 直拳出拳 / 夺取敌人武器并挥舞)
-    const isPunchDown = rawButtons.punch || effectiveJump || macroPressA;
+    const isPunchDown = effectivePunch || effectiveJump || macroPressA;
     setBtn(NES_BTN.a, isPunchDown);
 
     // NES B 键 (原版双截龙3卡带：B = 侧踢飞腿 / 滞空最高点旋风腿)
-    const isKickDown = rawButtons.kick || effectiveJump || macroPressB;
+    const isKickDown = effectiveKick || effectiveJump || macroPressB;
     setBtn(NES_BTN.b, isKickDown);
+
+    // 2P 控制器同步
+    const isPunchDownP2 = rawButtonsP2.punch || rawButtonsP2.a || rawButtonsP2.jump;
+    const isKickDownP2 = rawButtonsP2.kick || rawButtonsP2.b || rawButtonsP2.jump;
+    setBtn2(NES_BTN.up, rawButtonsP2.up);
+    setBtn2(NES_BTN.down, rawButtonsP2.down);
+    setBtn2(NES_BTN.left, rawButtonsP2.left);
+    setBtn2(NES_BTN.right, rawButtonsP2.right);
+    setBtn2(NES_BTN.start, effectiveStartP2);
+    setBtn2(NES_BTN.select, effectiveSelectP2);
+    setBtn2(NES_BTN.a, isPunchDownP2);
+    setBtn2(NES_BTN.b, isKickDownP2);
 
     // 4. 3× 加速时间积分步进 (严格遵守公式：增量乘以倍率)
     const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
@@ -289,8 +320,8 @@
       stick: true,
       actions: [
         { id: "sp", key: "X", label: "旋风腿" },    // 上：一键旋风腿
-        { id: "punch", key: "Y", label: "直拳" }, // 左：重拳直击 / 夺取武器 (NES A 键)
-        { id: "kick", key: "A", label: "踢腿" },  // 右：踢腿飞脚 (NES B 键)
+        { id: "kick", key: "Y", label: "踢腿" },  // 左：踢腿飞脚 (NES B 键)
+        { id: "punch", key: "A", label: "直拳" }, // 右：重拳直击 / 夺取武器 (NES A 键)
         { id: "jump", key: "B", label: "跳跃" }   // 下：纵身起跳 (NES A+B 键)
       ],
       capsules: [
@@ -300,13 +331,14 @@
     },
 
     boot: function(arg1, arg2) {
-      const romData = typeof arg1 === "string" ? arg1 : (typeof window !== "undefined" ? window.ROM_DATA : null);
+      const romData = typeof arg1 === "string" ? arg1 : (cachedRomData || (typeof window !== "undefined" ? window.ROM_DATA : null));
       const host = (arg2 && typeof arg2 === "object") ? arg2 : ((arg1 && typeof arg1 === "object") ? arg1 : null);
 
       if (!romData) {
         console.error("ROM_DATA 为空，无法启动双截龙 III");
         return;
       }
+      cachedRomData = romData;
 
       const NESModule = (typeof window !== "undefined" && window.NES_MODULE) ? window.NES_MODULE :
                         ((typeof NES_MODULE !== "undefined") ? NES_MODULE : null);
@@ -331,10 +363,12 @@
       }
 
       isBooted = true;
+      accumulator = 0;
+      lastTime = 0;
 
-      // 轻量预热步进：执行 20 帧预热，直接秒出全彩 DOUBLE DRAGON III 标题画面，杜绝黑屏等待
+      // 秒开预热步进：跳过版权字样直达全彩 DOUBLE DRAGON III 大标题画面
       try {
-        for (let f = 0; f < 20; f++) {
+        for (let f = 0; f < 320; f++) {
           nes.frame();
         }
       } catch (e) {
@@ -357,26 +391,42 @@
       const isP2 = (player === 2 || String(btn).startsWith("p2_"));
       const b = String(btn).toLowerCase().replace(/^btn-/, "").replace(/^p[12]_/, "");
       const target = isP2 ? rawButtonsP2 : rawButtons;
-      if (b === "up") target.up = !!pressed;
-      else if (b === "down") target.down = !!pressed;
-      else if (b === "left") target.left = !!pressed;
-      else if (b === "right") target.right = !!pressed;
-      else if (b === "a") target.a = !!pressed;
-      else if (b === "b") target.b = !!pressed;
-      else if (b === "ta") target.ta = !!pressed;
-      else if (b === "tb") target.tb = !!pressed;
-      else if (b === "jump") target.jump = !!pressed;
-      else if (b === "start") {
-        target.start = !!pressed;
-        if (pressed) {
+      const down = !!pressed;
+      if (b === "up") target.up = down;
+      else if (b === "down") target.down = down;
+      else if (b === "left") target.left = down;
+      else if (b === "right") target.right = down;
+      else if (b === "a" || b === "punch") {
+        if (isP2) target.a = down;
+        else {
+          target.punch = down;
+          if (down) punchHoldFrames = 4;
+        }
+      } else if (b === "y" || b === "kick") {
+        if (isP2) target.b = down;
+        else {
+          target.kick = down;
+          if (down) kickHoldFrames = 4;
+        }
+      } else if (b === "b" || b === "jump" || b === "l") {
+        target.jump = down;
+        if (down && !isP2) jumpHoldFrames = 6;
+      } else if (b === "x" || b === "sp" || b === "r" || b === "ta") {
+        if (isP2) target.ta = down;
+        else target.sp = down;
+      } else if (b === "tb") {
+        target.tb = down;
+      } else if (b === "start") {
+        target.start = down;
+        if (down) {
           if (isP2) startHoldFramesP2 = 8;
           else {
             try { startHoldFrames = 8; } catch(_) {}
           }
         }
       } else if (b === "select") {
-        target.select = !!pressed;
-        if (pressed) {
+        target.select = down;
+        if (down) {
           if (isP2) selectHoldFramesP2 = 8;
           else {
             try { selectHoldFrames = 8; } catch(_) {}
@@ -399,6 +449,28 @@
 
     video: function() {
       return { w: NES_W, h: NES_H };
+    },
+
+    reset: function() {
+      Object.keys(rawButtons).forEach(k => rawButtons[k] = false);
+      Object.keys(rawButtonsP2).forEach(k => rawButtonsP2[k] = false);
+      startHoldFrames = 0;
+      selectHoldFrames = 0;
+      punchHoldFrames = 0;
+      kickHoldFrames = 0;
+      jumpHoldFrames = 0;
+      startHoldFramesP2 = 0;
+      selectHoldFramesP2 = 0;
+      spMacroTick = -1;
+      accumulator = 0;
+      lastTime = 0;
+      audioWritePtr = 0;
+      audioReadPtr = 0;
+      audioRingL.fill(0);
+      audioRingR.fill(0);
+      const rom = cachedRomData || ((typeof window !== "undefined" && window.ROM_DATA) ? window.ROM_DATA : null);
+      this.boot(rom);
+      activateAudio();
     },
 
     setSpeed: function(mul) {

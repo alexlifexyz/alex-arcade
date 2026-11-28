@@ -1,8 +1,15 @@
 // shared/web/games.js
 // 网页播放器游戏清单：由 shared/web/sync_games.py 扫描 tools/ 自动生成，请勿手工编辑。
 // 判据：tools/<id>/ 同时有 index.html 与 assets/core.js；新增或删除工程后重新运行同步脚本。
-// 共 134 款（其中 34 款支持双人联机）。
+// 共 208 款。
 window.WEB_GAMES = [
+  {
+    "id": "1943-nes",
+    "title": "1943 中途岛海战",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "1943 中途岛海战 · FC/NES"
+  },
   {
     "id": "3wonders-cps1",
     "title": "三合一",
@@ -33,6 +40,13 @@ window.WEB_GAMES = [
     "desc": "冒险岛3 · FC/NES"
   },
   {
+    "id": "air-traffic-controller-gba",
+    "title": "我是航空管制员",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "我是航空管制员 · GBA"
+  },
+  {
     "id": "aladdin-nes",
     "title": "阿拉丁神灯",
     "platform": "FC/NES",
@@ -40,11 +54,32 @@ window.WEB_GAMES = [
     "desc": "阿拉丁神灯 · FC/NES"
   },
   {
+    "id": "balatro-gba",
+    "title": "小丑牌 Balatro",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "小丑牌 Balatro · GBA"
+  },
+  {
+    "id": "bare-knuckle2-md",
+    "title": "索马里：冒险家",
+    "platform": "MD",
+    "category": "console",
+    "desc": "索马里：冒险家 · MD"
+  },
+  {
     "id": "bawang-nes",
-    "title": "三国志2：霸王的大陆 中文版",
+    "title": "三国志2 霸王的大陆",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "三国志2：霸王的大陆 中文版 · FC/NES"
+    "desc": "三国志2 霸王的大陆 · FC/NES"
+  },
+  {
+    "id": "beggar-prince-md",
+    "title": "新乞丐王子",
+    "platform": "MD",
+    "category": "console",
+    "desc": "新乞丐王子 · MD"
   },
   {
     "id": "bomberman-nes",
@@ -62,11 +97,25 @@ window.WEB_GAMES = [
     "multiplayer": true
   },
   {
+    "id": "boy-and-blob-nes",
+    "title": "男孩与泡泡怪",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "男孩与泡泡怪 · FC/NES"
+  },
+  {
     "id": "bubble-bobble-gbc",
-    "title": "经典泡泡龙 (Classic Bubble Bobble)",
+    "title": "经典泡泡龙",
     "platform": "GBC",
     "category": "handheld",
-    "desc": "经典泡泡龙 (Classic Bubble Bobble) · GBC"
+    "desc": "经典泡泡龙 · GBC"
+  },
+  {
+    "id": "captain-america-nes",
+    "title": "上尉密令：美国队长",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "上尉密令：美国队长 · FC/NES"
   },
   {
     "id": "captcomm-cps1",
@@ -128,11 +177,25 @@ window.WEB_GAMES = [
     "desc": "超魔界村 R · GBA"
   },
   {
+    "id": "chou-makaimura-r-gba",
+    "title": "超魔界村R",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "超魔界村R · GBA"
+  },
+  {
     "id": "circus-nes",
     "title": "经典马戏团 1984",
     "platform": "FC/NES",
     "category": "console",
     "desc": "经典马戏团 1984 · FC/NES"
+  },
+  {
+    "id": "clu-clu-land-nes",
+    "title": "可鲁冒险世界",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "可鲁冒险世界 · FC/NES"
   },
   {
     "id": "conan-akatsuki-gba",
@@ -157,18 +220,25 @@ window.WEB_GAMES = [
   },
   {
     "id": "contra-nes",
-    "title": "魂斗罗初代 1988",
+    "title": "魂斗罗",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "魂斗罗初代 1988 · FC/NES",
+    "desc": "魂斗罗 · FC/NES",
     "multiplayer": true
   },
   {
     "id": "crossfire-nes",
-    "title": "脱狱2：血火纵横",
+    "title": "脱狱2血火突围",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "脱狱2：血火纵横 · FC/NES"
+    "desc": "脱狱2血火突围 · FC/NES"
+  },
+  {
+    "id": "ct-special-forces-3-gba",
+    "title": "CT特种部队 3",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "CT特种部队 3 · GBA"
   },
   {
     "id": "dd1-nes",
@@ -202,6 +272,27 @@ window.WEB_GAMES = [
     "desc": "人间兵器 · FC/NES"
   },
   {
+    "id": "deadpool-ng-nes",
+    "title": "死侍：忍者龙剑传",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "死侍：忍者龙剑传 · FC/NES"
+  },
+  {
+    "id": "digimon-battle-spirit-2-gba",
+    "title": "数码宝贝战斗精神2",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "数码宝贝战斗精神2 · GBA"
+  },
+  {
+    "id": "digimon-battle-spirit-gba",
+    "title": "数码宝贝：战斗精神",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "数码宝贝：战斗精神 · GBA"
+  },
+  {
     "id": "dino-cps1",
     "title": "恐龙快打",
     "platform": "CPS1 街机",
@@ -224,12 +315,33 @@ window.WEB_GAMES = [
     "desc": "大金刚初代 · FC/NES"
   },
   {
+    "id": "dough-boy-nes",
+    "title": "美国大兵",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "美国大兵 · FC/NES"
+  },
+  {
     "id": "dr-mario-nes",
     "title": "马里奥医生",
     "platform": "FC/NES",
     "category": "console",
     "desc": "马里奥医生 · FC/NES",
     "multiplayer": true
+  },
+  {
+    "id": "dragon-quest3-gbc",
+    "title": "勇者斗恶龙3传说的开始",
+    "platform": "GBC",
+    "category": "handheld",
+    "desc": "勇者斗恶龙3传说的开始 · GBC"
+  },
+  {
+    "id": "dragon-quest3-nes",
+    "title": "勇者斗恶龙3",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "勇者斗恶龙3 · FC/NES"
   },
   {
     "id": "dragonball-bukuto-gba",
@@ -246,11 +358,39 @@ window.WEB_GAMES = [
     "desc": "龙珠大冒险 GBA经典版 · GBA"
   },
   {
+    "id": "dragonball-legacy-of-goku2-gba",
+    "title": "龙珠 悟空的遗产2",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "龙珠 悟空的遗产2 · GBA"
+  },
+  {
+    "id": "duck-hunt-nes",
+    "title": "打鸭子",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "打鸭子 · FC/NES"
+  },
+  {
+    "id": "eliminator-boat-duel-nes",
+    "title": "赛艇决战",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "赛艇决战 · FC/NES"
+  },
+  {
     "id": "ffta-gba",
     "title": "最终幻想战略版A",
     "platform": "GBA",
     "category": "handheld",
     "desc": "最终幻想战略版A · GBA"
+  },
+  {
+    "id": "final-mission-nes",
+    "title": "空中魂斗罗",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "空中魂斗罗 · FC/NES"
   },
   {
     "id": "fire-emblem-blazing-gba",
@@ -261,10 +401,10 @@ window.WEB_GAMES = [
   },
   {
     "id": "fire-emblem-gaiden-nes",
-    "title": "圣火徽章外传：索菲亚复兴 中文版",
+    "title": "圣火徽章外传",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "圣火徽章外传：索菲亚复兴 中文版 · FC/NES"
+    "desc": "圣火徽章外传 · FC/NES"
   },
   {
     "id": "fire-emblem-gba",
@@ -272,6 +412,13 @@ window.WEB_GAMES = [
     "platform": "GBA",
     "category": "handheld",
     "desc": "火焰之纹章 封印之剑 · GBA"
+  },
+  {
+    "id": "fire-emblem-nes",
+    "title": "圣火徽章",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "圣火徽章 · FC/NES"
   },
   {
     "id": "fire-emblem-sacred-gba",
@@ -288,6 +435,14 @@ window.WEB_GAMES = [
     "desc": "大蜜蜂 · FC/NES"
   },
   {
+    "id": "gekitotsu-yonku-nes",
+    "title": "忍者神龟 3",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "忍者神龟 3 · FC/NES",
+    "multiplayer": true
+  },
+  {
     "id": "golden-sun-gba",
     "title": "黄金太阳开启的封印",
     "platform": "GBA",
@@ -300,6 +455,13 @@ window.WEB_GAMES = [
     "platform": "GBA",
     "category": "handheld",
     "desc": "黄金太阳2 · GBA"
+  },
+  {
+    "id": "gun-nac-nes",
+    "title": "加纳战机",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "加纳战机 · FC/NES"
   },
   {
     "id": "gyakuten1-gba",
@@ -321,6 +483,13 @@ window.WEB_GAMES = [
     "platform": "GBA",
     "category": "handheld",
     "desc": "逆转裁判3 · GBA"
+  },
+  {
+    "id": "hamtaro-4-gba",
+    "title": "哈姆太郎4彩虹救援",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "哈姆太郎4彩虹救援 · GBA"
   },
   {
     "id": "harry-potter-gba",
@@ -419,6 +588,20 @@ window.WEB_GAMES = [
     "desc": "恐龙快打 · CPS1 街机"
   },
   {
+    "id": "klonoa-2-gba",
+    "title": "风之少年2",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "风之少年2 · GBA"
+  },
+  {
+    "id": "klonoa-empire-gba",
+    "title": "风之克罗诺亚梦境帝国",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "风之克罗诺亚梦境帝国 · GBA"
+  },
+  {
     "id": "knights-cps1",
     "title": "圆桌骑士 街机经典",
     "platform": "CPS1 街机",
@@ -443,17 +626,17 @@ window.WEB_GAMES = [
   },
   {
     "id": "kungfu-nes",
-    "title": "功夫 (Yie Ar Kung-Fu)",
+    "title": "功夫 1985",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "功夫 (Yie Ar Kung-Fu) · FC/NES"
+    "desc": "功夫 1985 · FC/NES"
   },
   {
     "id": "life-force-nes",
-    "title": "沙罗曼蛇：生命力量",
+    "title": "生命力量沙罗曼蛇",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "沙罗曼蛇：生命力量 · FC/NES",
+    "desc": "生命力量沙罗曼蛇 · FC/NES",
     "multiplayer": true
   },
   {
@@ -471,25 +654,60 @@ window.WEB_GAMES = [
     "desc": "魔界村 · FC/NES"
   },
   {
-    "id": "mario-advance4-gba",
-    "title": "超级马里奥3Advance",
+    "id": "mario-10-nes",
+    "title": "超级玛丽成龙之龙",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "超级玛丽成龙之龙 · FC/NES"
+  },
+  {
+    "id": "mario-16-nes",
+    "title": "超级马里奥兄弟3Mix",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "超级马里奥兄弟3Mix · FC/NES"
+  },
+  {
+    "id": "mario-advance1-gba",
+    "title": "超级马里奥前进1",
     "platform": "GBA",
     "category": "handheld",
-    "desc": "超级马里奥3Advance · GBA"
+    "desc": "超级马里奥前进1 · GBA"
+  },
+  {
+    "id": "mario-advance4-gba",
+    "title": "超级马里奥前进4",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "超级马里奥前进4 · GBA"
+  },
+  {
+    "id": "mario-crossover-nes",
+    "title": "超级玛丽跨界版",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "超级玛丽跨界版 · FC/NES"
+  },
+  {
+    "id": "mario-in-zebes-nes",
+    "title": "马里奥在泽贝斯星",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "马里奥在泽贝斯星 · FC/NES"
   },
   {
     "id": "mario-kart-gba",
-    "title": "超级马里奥赛车 Advance GBA",
+    "title": "超级马里奥赛车",
     "platform": "GBA",
     "category": "handheld",
-    "desc": "超级马里奥赛车 Advance GBA · GBA"
+    "desc": "超级马里奥赛车 · GBA"
   },
   {
     "id": "mario-land-gb",
-    "title": "超级马力欧大陆 1989",
+    "title": "超级马力欧大陆",
     "platform": "GB",
     "category": "handheld",
-    "desc": "超级马力欧大陆 1989 · GB"
+    "desc": "超级马力欧大陆 · GB"
   },
   {
     "id": "mario-land2-gbc",
@@ -507,10 +725,10 @@ window.WEB_GAMES = [
   },
   {
     "id": "mario-nes",
-    "title": "超级马里奥兄弟初代 1985",
+    "title": "超级马里奥兄弟",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "超级马里奥兄弟初代 1985 · FC/NES"
+    "desc": "超级马里奥兄弟 · FC/NES"
   },
   {
     "id": "mario-secret-nes",
@@ -527,11 +745,32 @@ window.WEB_GAMES = [
     "desc": "马里奥对大金刚 · GBA"
   },
   {
-    "id": "mario-world-gba",
-    "title": "超级马里奥世界 GBA",
+    "id": "mario-world-cn-gba",
+    "title": "超级马里奥世界中文版",
     "platform": "GBA",
     "category": "handheld",
-    "desc": "超级马里奥世界 GBA · GBA"
+    "desc": "超级马里奥世界中文版 · GBA"
+  },
+  {
+    "id": "mario-world-gba",
+    "title": "超级马里奥世界",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "超级马里奥世界 · GBA"
+  },
+  {
+    "id": "mario-world-tour",
+    "title": "超级玛丽世界巡游",
+    "platform": "经典游戏",
+    "category": "console",
+    "desc": "超级玛丽世界巡游 · 经典游戏"
+  },
+  {
+    "id": "mario-world-tour-3d",
+    "title": "超级玛丽世界巡游3D",
+    "platform": "经典游戏",
+    "category": "console",
+    "desc": "超级玛丽世界巡游3D · 经典游戏"
   },
   {
     "id": "mario2-lost9-nes",
@@ -542,17 +781,17 @@ window.WEB_GAMES = [
   },
   {
     "id": "mario2-nes",
-    "title": "马里奥2：失落的关卡 1986",
+    "title": "马里奥2：失落的关卡",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "马里奥2：失落的关卡 1986 · FC/NES"
+    "desc": "马里奥2：失落的关卡 · FC/NES"
   },
   {
     "id": "mario3-nes",
-    "title": "超级马里奥兄弟3代",
+    "title": "超级马里奥3",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "超级马里奥兄弟3代 · FC/NES"
+    "desc": "超级马里奥3 · FC/NES"
   },
   {
     "id": "megaman-zero-gba",
@@ -619,10 +858,10 @@ window.WEB_GAMES = [
   },
   {
     "id": "naruto-konoha-senki-gba",
-    "title": "火影忍者 木叶战记",
+    "title": "火影忍者 木叶战记 中文版",
     "platform": "GBA",
     "category": "handheld",
-    "desc": "火影忍者 木叶战记 · GBA"
+    "desc": "火影忍者 木叶战记 中文版 · GBA"
   },
   {
     "id": "naruto-ninja-council-gba",
@@ -630,6 +869,13 @@ window.WEB_GAMES = [
     "platform": "GBA",
     "category": "handheld",
     "desc": "火影忍者：最强忍者大集结 中文版 · GBA"
+  },
+  {
+    "id": "nekketsu-basket-nes",
+    "title": "热血篮球",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "热血篮球 · FC/NES"
   },
   {
     "id": "nekketsu-dodgeball-nes",
@@ -648,6 +894,13 @@ window.WEB_GAMES = [
     "multiplayer": true
   },
   {
+    "id": "nekketsu-kakutou-plus-nes",
+    "title": "热血格斗双虎版",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "热血格斗双虎版 · FC/NES"
+  },
+  {
     "id": "nekketsu-soccer-nes",
     "title": "热血足球",
     "platform": "FC/NES",
@@ -656,11 +909,18 @@ window.WEB_GAMES = [
     "multiplayer": true
   },
   {
+    "id": "ninja-cop-gba",
+    "title": "忍者刑警",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "忍者刑警 · GBA"
+  },
+  {
     "id": "ninja-gaiden3-nes",
-    "title": "忍者龙剑传3：黄泉的方舟",
+    "title": "忍者龙剑传3",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "忍者龙剑传3：黄泉的方舟 · FC/NES"
+    "desc": "忍者龙剑传3 · FC/NES"
   },
   {
     "id": "ninja2-nes",
@@ -670,12 +930,33 @@ window.WEB_GAMES = [
     "desc": "忍者龙剑传 II · FC/NES"
   },
   {
+    "id": "one-piece-gba",
+    "title": "海贼王 少年路飞",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "海贼王 少年路飞 · GBA"
+  },
+  {
+    "id": "pacman-nes",
+    "title": "吃豆人",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "吃豆人 · FC/NES"
+  },
+  {
     "id": "pbobble-cps1",
     "title": "街机泡泡龙",
     "platform": "CPS1 街机",
     "category": "arcade",
     "desc": "街机泡泡龙 · CPS1 街机",
     "multiplayer": true
+  },
+  {
+    "id": "pokemon-dark-rising-gba",
+    "title": "口袋妖怪漆黑的魅影",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "口袋妖怪漆黑的魅影 · GBA"
   },
   {
     "id": "pokemon-emerald-gba",
@@ -699,11 +980,25 @@ window.WEB_GAMES = [
     "desc": "宝可梦：叶绿 中文版 · GBA"
   },
   {
-    "id": "pokemon-waterblue-gba",
-    "title": "宝可梦水银",
+    "id": "pokemon-pinball-rs-gba",
+    "title": "宝可梦弹球 红蓝宝石",
     "platform": "GBA",
     "category": "handheld",
-    "desc": "宝可梦水银 · GBA"
+    "desc": "宝可梦弹球 红蓝宝石 · GBA"
+  },
+  {
+    "id": "pokemon-waterblue-gba",
+    "title": "宝可梦：水银 v2.5 高清复刻中文版",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "宝可梦：水银 v2.5 高清复刻中文版 · GBA"
+  },
+  {
+    "id": "pokemon-yellow-cn-gbc",
+    "title": "宝可梦黄中文版",
+    "platform": "GBC",
+    "category": "handheld",
+    "desc": "宝可梦黄中文版 · GBC"
   },
   {
     "id": "pokemon-yellow-gbc",
@@ -757,11 +1052,32 @@ window.WEB_GAMES = [
     "desc": "节奏天国 GBA · GBA"
   },
   {
+    "id": "rockman3-mushroom-nes",
+    "title": "洛克人闯蘑菇王国",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "洛克人闯蘑菇王国 · FC/NES"
+  },
+  {
+    "id": "rollergames-nes",
+    "title": "暴力溜冰",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "暴力溜冰 · FC/NES"
+  },
+  {
     "id": "rush-nes",
     "title": "绿色兵团",
     "platform": "FC/NES",
     "category": "console",
     "desc": "绿色兵团 · FC/NES"
+  },
+  {
+    "id": "s1945p-neogeo",
+    "title": "打击者 1945 Plus",
+    "platform": "NeoGeo 街机",
+    "category": "arcade",
+    "desc": "打击者 1945 Plus · NeoGeo 街机"
   },
   {
     "id": "salamander-nes",
@@ -772,11 +1088,26 @@ window.WEB_GAMES = [
     "multiplayer": true
   },
   {
+    "id": "samurai-deeper-kyo-gba",
+    "title": "鬼眼狂刀",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "鬼眼狂刀 · GBA"
+  },
+  {
+    "id": "samuraia-cps1",
+    "title": "战国 ACE",
+    "platform": "CPS1 街机",
+    "category": "arcade",
+    "desc": "战国 ACE · CPS1 街机",
+    "multiplayer": true
+  },
+  {
     "id": "sanguo3-sfc",
-    "title": "三国志3 中文版",
+    "title": "三国志3",
     "platform": "SFC",
     "category": "console",
-    "desc": "三国志3 中文版 · SFC"
+    "desc": "三国志3 · SFC"
   },
   {
     "id": "sennen-kazoku-gba",
@@ -786,12 +1117,26 @@ window.WEB_GAMES = [
     "desc": "千年家族 · GBA"
   },
   {
+    "id": "sf2-6p-nes",
+    "title": "街头霸王12人FC版",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "街头霸王12人FC版 · FC/NES"
+  },
+  {
     "id": "sf2ce-cps1",
     "title": "街头霸王四大天王",
     "platform": "CPS1 街机",
     "category": "arcade",
     "desc": "街头霸王四大天王 · CPS1 街机",
     "multiplayer": true
+  },
+  {
+    "id": "shaman-king-gba",
+    "title": "通灵王：灵魂之主",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "通灵王：灵魂之主 · GBA"
   },
   {
     "id": "shining-soul-2-gba",
@@ -808,11 +1153,32 @@ window.WEB_GAMES = [
     "desc": "光明之魂2 · GBA"
   },
   {
+    "id": "smb-airman-nes",
+    "title": "马里奥大战空气人",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "马里奥大战空气人 · FC/NES"
+  },
+  {
     "id": "smb-deluxe-gbc",
-    "title": "超级马里奥兄弟 Deluxe",
+    "title": "马里奥兄弟豪华版",
     "platform": "GBC",
     "category": "handheld",
-    "desc": "超级马里奥兄弟 Deluxe · GBC"
+    "desc": "马里奥兄弟豪华版 · GBC"
+  },
+  {
+    "id": "smb-plus-nes",
+    "title": "虐心陷阱超级玛丽",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "虐心陷阱超级玛丽 · FC/NES"
+  },
+  {
+    "id": "smb3mix-nes",
+    "title": "超级马里奥兄弟3Mix",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "超级马里奥兄弟3Mix · FC/NES"
   },
   {
     "id": "snow-bros-nes",
@@ -823,6 +1189,34 @@ window.WEB_GAMES = [
     "multiplayer": true
   },
   {
+    "id": "solbrain-nes",
+    "title": "特救指令",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "特救指令 · FC/NES"
+  },
+  {
+    "id": "somari-md",
+    "title": "索马里：冒险家",
+    "platform": "MD",
+    "category": "console",
+    "desc": "索马里：冒险家 · MD"
+  },
+  {
+    "id": "somari-nes",
+    "title": "索马里",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "索马里 · FC/NES"
+  },
+  {
+    "id": "sonic-advance-gba",
+    "title": "索尼克 Advance",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "索尼克 Advance · GBA"
+  },
+  {
     "id": "spiderman-battle-for-ny-gba",
     "title": "蜘蛛侠 纽约之战",
     "platform": "GBA",
@@ -831,10 +1225,10 @@ window.WEB_GAMES = [
   },
   {
     "id": "spiderman-gba",
-    "title": "蜘蛛侠GBA动作巅峰",
+    "title": "蜘蛛侠电影版",
     "platform": "GBA",
     "category": "handheld",
-    "desc": "蜘蛛侠GBA动作巅峰 · GBA"
+    "desc": "蜘蛛侠电影版 · GBA"
   },
   {
     "id": "spiderman-nes",
@@ -844,11 +1238,32 @@ window.WEB_GAMES = [
     "desc": "蜘蛛侠：邪恶六人组 · FC/NES"
   },
   {
+    "id": "srw-a-gba",
+    "title": "超级机器人大战A中文版",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "超级机器人大战A中文版 · GBA"
+  },
+  {
     "id": "srw-og-gba",
     "title": "超级机器人大战OG",
     "platform": "GBA",
     "category": "handheld",
     "desc": "超级机器人大战OG · GBA"
+  },
+  {
+    "id": "srw-r-gba",
+    "title": "超级机器人大战R中文版",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "超级机器人大战R中文版 · GBA"
+  },
+  {
+    "id": "summon-night-gba",
+    "title": "召唤之夜 铸剑物语",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "召唤之夜 铸剑物语 · GBA"
   },
   {
     "id": "super-contra-nes",
@@ -859,6 +1274,27 @@ window.WEB_GAMES = [
     "multiplayer": true
   },
   {
+    "id": "sword-of-mana-gba",
+    "title": "新约圣剑传说中文版",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "新约圣剑传说中文版 · GBA"
+  },
+  {
+    "id": "tales-narikiri-dungeon-2-gba",
+    "title": "换装迷宫2",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "换装迷宫2 · GBA"
+  },
+  {
+    "id": "tales-of-phantasia-gba",
+    "title": "幻想传说中文版",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "幻想传说中文版 · GBA"
+  },
+  {
     "id": "tank-nes",
     "title": "坦克大战 1990",
     "platform": "FC/NES",
@@ -867,18 +1303,39 @@ window.WEB_GAMES = [
     "multiplayer": true
   },
   {
-    "id": "tenchi1-nes",
-    "title": "吞食天地：三国外传 中文版",
+    "id": "tekken-advance-gba",
+    "title": "铁拳Advance",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "铁拳Advance · GBA"
+  },
+  {
+    "id": "tenchi1-luzeming-nes",
+    "title": "吞食天地 路泽明版",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "吞食天地：三国外传 中文版 · FC/NES"
+    "desc": "吞食天地 路泽明版 · FC/NES"
+  },
+  {
+    "id": "tenchi1-mengfei-nes",
+    "title": "吞食天地 孟飞版",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "吞食天地 孟飞版 · FC/NES"
+  },
+  {
+    "id": "tenchi1-nes",
+    "title": "吞食天地 三国外传",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "吞食天地 三国外传 · FC/NES"
   },
   {
     "id": "tenchi2-nes",
-    "title": "吞食天地2：诸葛孔明传 中文版",
+    "title": "吞食天地2 诸葛孔明传",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "吞食天地2：诸葛孔明传 中文版 · FC/NES"
+    "desc": "吞食天地2 诸葛孔明传 · FC/NES"
   },
   {
     "id": "tetris-nes",
@@ -886,6 +1343,13 @@ window.WEB_GAMES = [
     "platform": "FC/NES",
     "category": "console",
     "desc": "经典俄罗斯方块 1989 · FC/NES"
+  },
+  {
+    "id": "tmnt-tournament-md",
+    "title": "忍者神龟：锦标赛格斗 MD",
+    "platform": "MD",
+    "category": "console",
+    "desc": "忍者神龟：锦标赛格斗 MD · MD"
   },
   {
     "id": "tmnt-tournament-nes",
@@ -896,19 +1360,54 @@ window.WEB_GAMES = [
     "multiplayer": true
   },
   {
+    "id": "tmnt-tournament-sfc",
+    "title": "忍者神龟：锦标赛格斗 SFC",
+    "platform": "SFC",
+    "category": "console",
+    "desc": "忍者神龟：锦标赛格斗 SFC · SFC"
+  },
+  {
     "id": "tmnt2-nes",
-    "title": "忍者神龟 2：街机版 1990",
+    "title": "忍者神龟 2",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "忍者神龟 2：街机版 1990 · FC/NES"
+    "desc": "忍者神龟 2 · FC/NES"
   },
   {
     "id": "tmnt3-nes",
-    "title": "忍者神龟3：曼哈顿计划",
+    "title": "忍者神龟 3",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "忍者神龟3：曼哈顿计划 · FC/NES",
+    "desc": "忍者神龟 3 · FC/NES",
     "multiplayer": true
+  },
+  {
+    "id": "touhou-mario-nes",
+    "title": "琪露诺大闹蘑菇城",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "琪露诺大闹蘑菇城 · FC/NES"
+  },
+  {
+    "id": "tunshi3-md",
+    "title": "吞食天地三",
+    "platform": "MD",
+    "category": "console",
+    "desc": "吞食天地三 · MD"
+  },
+  {
+    "id": "twin-cobra-nes",
+    "title": "究极虎",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "究极虎 · FC/NES"
+  },
+  {
+    "id": "ultimate-spiderman-gba",
+    "title": "终极蜘蛛侠",
+    "platform": "GBA",
+    "category": "handheld",
+    "desc": "终极蜘蛛侠 · GBA"
   },
   {
     "id": "ultraman-keibitai-gba",
@@ -925,11 +1424,25 @@ window.WEB_GAMES = [
     "desc": "光之英雄传说 中文版 · GBA"
   },
   {
+    "id": "vice-project-doom-nes",
+    "title": "火炮",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "火炮 · FC/NES"
+  },
+  {
+    "id": "wai-wai-world-2-nes",
+    "title": "科乐美世界2",
+    "platform": "FC/NES",
+    "category": "console",
+    "desc": "科乐美世界2 · FC/NES"
+  },
+  {
     "id": "wario-land4-gba",
-    "title": "瓦力欧大陆4官中GBA",
+    "title": "瓦力欧大陆4官中版",
     "platform": "GBA",
     "category": "handheld",
-    "desc": "瓦力欧大陆4官中GBA · GBA"
+    "desc": "瓦力欧大陆4官中版 · GBA"
   },
   {
     "id": "warioware-gba",
@@ -956,10 +1469,17 @@ window.WEB_GAMES = [
   },
   {
     "id": "yoshi-island-gba",
-    "title": "超级马里奥前进3：耀西岛 GBA",
+    "title": "超级马里奥耀西岛",
     "platform": "GBA",
     "category": "handheld",
-    "desc": "超级马里奥前进3：耀西岛 GBA · GBA"
+    "desc": "超级马里奥耀西岛 · GBA"
+  },
+  {
+    "id": "yuyu-hakusho-md",
+    "title": "索马里：冒险家",
+    "platform": "MD",
+    "category": "console",
+    "desc": "索马里：冒险家 · MD"
   },
   {
     "id": "zelda-minish-gba",

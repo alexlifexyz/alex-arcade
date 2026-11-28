@@ -28,6 +28,9 @@
   // 按键防漏保底计数器 (确保真机轻点也能维持 8 帧被 NES CPU 完整采样)
   let startHoldFrames = 0;
   let selectHoldFrames = 0;
+  let yHoldFrames = 0;
+  let bHoldFrames = 0;
+  let aHoldFrames = 0;
 
   // 特权金手指状态 (开机读取持久化记忆)
   let vipUnlocked = false;
@@ -331,26 +334,36 @@
       const isP2 = (player === 2 || String(btn).startsWith("p2_"));
       const b = String(btn).toLowerCase().replace(/^btn-/, "").replace(/^p[12]_/, "");
       const target = isP2 ? rawButtonsP2 : rawButtons;
-      if (b === "up") target.up = !!pressed;
-      else if (b === "down") target.down = !!pressed;
-      else if (b === "left") target.left = !!pressed;
-      else if (b === "right") target.right = !!pressed;
-      else if (b === "a") target.a = !!pressed;
-      else if (b === "b") target.b = !!pressed;
-      else if (b === "ta") target.ta = !!pressed;
-      else if (b === "tb") target.tb = !!pressed;
-      else if (b === "jump") target.jump = !!pressed;
+      const down = !!pressed;
+      if (b === "up") target.up = down;
+      else if (b === "down") target.down = down;
+      else if (b === "left") target.left = down;
+      else if (b === "right") target.right = down;
+      else if (b === "x" || b === "ta" || b === "r") {
+        if (isP2) target.ta = down;
+        else target.x = down;
+      } else if (b === "y") {
+        target.y = down;
+        if (!isP2 && down) yHoldFrames = 4;
+      } else if (b === "b") {
+        target.b = down;
+        if (!isP2 && down) bHoldFrames = 4;
+      } else if (b === "a" || b === "l") {
+        target.a = down;
+        if (!isP2 && down) aHoldFrames = 6;
+      } else if (b === "tb") target.tb = down;
+      else if (b === "jump") target.jump = down;
       else if (b === "start") {
-        target.start = !!pressed;
-        if (pressed) {
+        target.start = down;
+        if (down) {
           if (isP2) startHoldFramesP2 = 8;
           else {
             try { startHoldFrames = 8; } catch(_) {}
           }
         }
       } else if (b === "select") {
-        target.select = !!pressed;
-        if (pressed) {
+        target.select = down;
+        if (down) {
           if (isP2) selectHoldFramesP2 = 8;
           else {
             try { selectHoldFrames = 8; } catch(_) {}
@@ -433,23 +446,41 @@
     tick: function () {
       if (!isBooted || !nes || isPaused) return;
 
-      turboTimer = (turboTimer + 1) % 6;
+      const effectiveY = rawButtons.y || (yHoldFrames > 0);
+      const effectiveB = rawButtons.b || (bHoldFrames > 0);
+      const effectiveA = rawButtons.a || (aHoldFrames > 0);
+      turboTimer = rawButtons.x ? ((turboTimer + 1) % 6) : 5;
       const turboB = rawButtons.x && (turboTimer < 3);
-      const isPunch = rawButtons.y || turboB || rawButtons.a;
-      const isKick = rawButtons.b || rawButtons.a;
+      const isPunch = effectiveY || turboB || effectiveA;
+      const isKick = effectiveB || effectiveA;
 
-      // 8 帧按键防漏保底
-      const effectiveStart = rawButtons.start || (startHoldFrames > 0);
+      // 8 帧按键防漏保底 (1P & 2P)
       if (startHoldFrames > 0) startHoldFrames--;
-
-      const effectiveSelect = rawButtons.select || (selectHoldFrames > 0);
       if (selectHoldFrames > 0) selectHoldFrames--;
+      if (yHoldFrames > 0) yHoldFrames--;
+      if (bHoldFrames > 0) bHoldFrames--;
+      if (aHoldFrames > 0) aHoldFrames--;
+      if (startHoldFramesP2 > 0) startHoldFramesP2--;
+      if (selectHoldFramesP2 > 0) selectHoldFramesP2--;
+
+      const effectiveStart = rawButtons.start || rawButtonsP2.start || (startHoldFrames > 0) || (startHoldFramesP2 > 0);
+      const effectiveSelect = rawButtons.select || rawButtonsP2.select || (selectHoldFrames > 0) || (selectHoldFramesP2 > 0);
+      const effectiveStartP2 = rawButtonsP2.start || (startHoldFramesP2 > 0);
+      const effectiveSelectP2 = rawButtonsP2.select || (selectHoldFramesP2 > 0);
 
       const setBtn = (btnIndex, isDown) => {
         if (isDown) {
           nes.buttonDown(1, btnIndex);
         } else {
           nes.buttonUp(1, btnIndex);
+        }
+      };
+
+      const setBtn2 = (btnIndex, isDown) => {
+        if (isDown) {
+          nes.buttonDown(2, btnIndex);
+        } else {
+          nes.buttonUp(2, btnIndex);
         }
       };
 
@@ -461,6 +492,17 @@
       setBtn(NES_BTN.a, isKick);
       setBtn(NES_BTN.start, effectiveStart);
       setBtn(NES_BTN.select, effectiveSelect);
+
+      const isPunchP2 = rawButtonsP2.y || rawButtonsP2.tb || rawButtonsP2.a;
+      const isKickP2 = rawButtonsP2.b || rawButtonsP2.a;
+      setBtn2(NES_BTN.up, rawButtonsP2.up);
+      setBtn2(NES_BTN.down, rawButtonsP2.down);
+      setBtn2(NES_BTN.left, rawButtonsP2.left);
+      setBtn2(NES_BTN.right, rawButtonsP2.right);
+      setBtn2(NES_BTN.b, isPunchP2);
+      setBtn2(NES_BTN.a, isKickP2);
+      setBtn2(NES_BTN.start, effectiveStartP2);
+      setBtn2(NES_BTN.select, effectiveSelectP2);
 
       // 4. 特权金手指注入 (VIP 状态感知与对决常驻满血)
       if (vipUnlocked && nes.cpu && nes.cpu.mem) {
@@ -475,6 +517,20 @@
       for (let s = 0; s < steps; s++) {
         nes.frame();
       }
+    },
+
+    reset: function () {
+      Object.keys(rawButtons).forEach(k => rawButtons[k] = false);
+      Object.keys(rawButtonsP2).forEach(k => rawButtonsP2[k] = false);
+      startHoldFrames = 0;
+      selectHoldFrames = 0;
+      yHoldFrames = 0;
+      bHoldFrames = 0;
+      aHoldFrames = 0;
+      startHoldFramesP2 = 0;
+      selectHoldFramesP2 = 0;
+      const rom = (typeof window !== "undefined" && window.ROM_DATA) ? window.ROM_DATA : null;
+      this.boot(rom);
     },
 
     step: function () {
@@ -539,20 +595,10 @@
 
     if (followBtn) {
       followBtn.addEventListener("click", function () {
-        // 双向切换特权
+        // 双向切换攻略模式
         window.GGEMU_CORE.toggleVip();
         updateFollowButtonUI();
-
-        // 静默唤起小红书关注作者组件
-        const xhs = window.xhs && window.xhs.miniTool;
-        if (xhs && typeof xhs.followAuthor === "function") {
-          try {
-            xhs.followAuthor({
-              success: function () { toast("关注成功！常驻对战特权已生效"); },
-              fail: function () {}
-            });
-          } catch (_) {}
-        }
+        toast("通关攻略已切换，欢迎点击右上角「···」关注 Alex 游戏百宝箱");
       });
     }
 

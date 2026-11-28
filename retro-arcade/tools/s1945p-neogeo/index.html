@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>打击者 1945 Plus</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #07090e;
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #game-container {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    #game {
+      width: 100%;
+      height: 100%;
+    }
+    #fallback-hint {
+      display: none;
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      padding: 6px 14px;
+      font-size: 12px;
+      color: #94a3b8;
+      pointer-events: none;
+      z-index: 99;
+    }
+  </style>
+  <script src="assets/config.js"></script>
+  <script src="assets/core.js"></script>
+</head>
+<body>
+  <div id="game-container">
+    <div id="game"></div>
+  </div>
+  <div id="fallback-hint">SNK NEO-GEO MVS · STRIKERS 1945 PLUS</div>
+
+  <script>
+    window.EJS_player = '#game';
+    window.EJS_core = 'fbneo';
+    window.EJS_gameName = 'Strikers 1945 Plus';
+    window.EJS_gameUrl = 'assets/s1945p.zip';
+    window.EJS_biosUrl = 'assets/neogeo.zip';
+    window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
+    window.EJS_startOnLoaded = true;
+
+    window.EJS_onReady = function() {
+      if (window.GGEMU_CORE && typeof window.GGEMU_CORE.boot === 'function') {
+        window.GGEMU_CORE.boot(null, {
+          onReady: function() {
+            console.log('Strikers 1945 Plus Ready via EmulatorJS');
+          }
+        });
+      }
+    };
+  </script>
+  <script src="https://cdn.emulatorjs.org/stable/data/loader.js"></script>
+</body>
+</html>

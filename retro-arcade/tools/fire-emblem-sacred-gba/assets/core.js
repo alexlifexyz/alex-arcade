@@ -70,12 +70,14 @@
   function pulseBoot() {
     if (!gba || !gba.keypad) return;
     gba.keypad.currentDown = 0x03FF;
-    var i;
+    var i, s;
     for (i = 0; i < 200; i++) gba.step();
-    pressKey(gba.keypad.START, true);
-    for (i = 0; i < 12; i++) gba.step();
-    pressKey(gba.keypad.START, false);
-    for (i = 0; i < 20; i++) gba.step();
+    for (s = 0; s < 4; s++) {
+      pressKey(gba.keypad.START, true);
+      for (i = 0; i < 12; i++) gba.step();
+      pressKey(gba.keypad.START, false);
+      for (i = 0; i < 40; i++) gba.step();
+    }
     pressKey(gba.keypad.A, true);
     for (i = 0; i < 12; i++) gba.step();
     pressKey(gba.keypad.A, false);
@@ -142,19 +144,10 @@
 
     boot: function(romData, host) {
       hostCallbacks = host || {};
-      if (!canvas && typeof document !== 'undefined') {
-        canvas = document.getElementById('screen');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.id = 'screen';
-          canvas.width = 240;
-          canvas.height = 160;
-          canvas.style.display = 'none';
-          if (document.body) document.body.appendChild(canvas);
-        } else {
-          canvas.width = 240;
-          canvas.height = 160;
-        }
+      if (!canvas && typeof document !== 'undefined' && document.createElement) {
+        canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 160;
       }
       if (!gba) {
         gba = new window.GameBoyAdvance();

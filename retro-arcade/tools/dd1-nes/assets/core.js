@@ -61,9 +61,12 @@
   // 连发节拍器
   let turboTick = 0;
 
-  // 胶囊键缓冲守卫 (8帧脉冲防漏按)
+  // 胶囊键与动作键缓冲守卫 (轻触防漏按)
   let startHoldFrames = 0;
   let selectHoldFrames = 0;
+  let aHoldFrames = 0;
+  let bHoldFrames = 0;
+  let jumpHoldFrames = 0;
 
   // 画面渲染尺寸
   const SCREEN_WIDTH = 256;
@@ -226,13 +229,17 @@
     });
   }
 
-  // 秒开预热步进：穿透开场等待，直接进入经典大标题画面
+  // 秒开预热步进：穿透开场等待并自动点亮 MODE A 选单，按 START 即可直接进关
   function warmUpToTitle(targetNes) {
     if (!targetNes) return;
     try {
       for (let f = 1; f <= 80; f++) {
         targetNes.frame();
       }
+      targetNes.buttonDown(1, NES_BTN.select);
+      for (let f = 0; f < 4; f++) targetNes.frame();
+      targetNes.buttonUp(1, NES_BTN.select);
+      for (let f = 0; f < 16; f++) targetNes.frame();
     } catch (err) {
       console.warn("预热步进警告:", err);
     }
@@ -242,21 +249,36 @@
   function tick() {
     if (!nes) return;
 
-    // 1. 胶囊键缓冲衰减
-    const effectiveStart = rawButtons.start || (startHoldFrames > 0);
+    // 1. 胶囊键与动作键缓冲衰减 (1P & 2P)
     if (startHoldFrames > 0) startHoldFrames--;
-
-    const effectiveSelect = rawButtons.select || (selectHoldFrames > 0);
     if (selectHoldFrames > 0) selectHoldFrames--;
+    if (aHoldFrames > 0) aHoldFrames--;
+    if (bHoldFrames > 0) bHoldFrames--;
+    if (jumpHoldFrames > 0) jumpHoldFrames--;
+    if (startHoldFramesP2 > 0) startHoldFramesP2--;
+    if (selectHoldFramesP2 > 0) selectHoldFramesP2--;
+
+    const effectiveStart = rawButtons.start || rawButtonsP2.start || (startHoldFrames > 0) || (startHoldFramesP2 > 0);
+    const effectiveSelect = rawButtons.select || rawButtonsP2.select || (selectHoldFrames > 0) || (selectHoldFramesP2 > 0);
+    const effectiveStartP2 = rawButtonsP2.start || (startHoldFramesP2 > 0);
+    const effectiveSelectP2 = rawButtonsP2.select || (selectHoldFramesP2 > 0);
 
     turboTick++;
 
-    // 2. 将按键状态写入 NES 控制器
+    // 2. 将按键状态写入 NES 控制器 (1P & 2P 双手柄独立)
     const setBtn = (btnIndex, isDown) => {
       if (isDown) {
         nes.buttonDown(1, btnIndex);
       } else {
         nes.buttonUp(1, btnIndex);
+      }
+    };
+
+    const setBtn2 = (btnIndex, isDown) => {
+      if (isDown) {
+        nes.buttonDown(2, btnIndex);
+      } else {
+        nes.buttonUp(2, btnIndex);
       }
     };
 
@@ -270,15 +292,28 @@
     const isTurbo = rawButtons.sp && (turboTick % 4 < 2);
 
     // A 键判定：出拳 / 跳跃 / 连发
-    const isADown = rawButtons.a || rawButtons.jump || isTurbo;
+    const isADown = rawButtons.a || (aHoldFrames > 0) || rawButtons.jump || (jumpHoldFrames > 0) || isTurbo;
     setBtn(NES_BTN.a, isADown);
 
     // B 键判定：踢腿 / 跳跃
-    const isBDown = rawButtons.b || rawButtons.jump;
+    const isBDown = rawButtons.b || (bHoldFrames > 0) || rawButtons.jump || (jumpHoldFrames > 0);
     setBtn(NES_BTN.b, isBDown);
 
     setBtn(NES_BTN.start, effectiveStart);
     setBtn(NES_BTN.select, effectiveSelect);
+
+    // 2P 控制器同步
+    const isTurboP2 = (rawButtonsP2.sp || rawButtonsP2.x || rawButtonsP2.ta) && (turboTick % 4 < 2);
+    const isADownP2 = rawButtonsP2.a || rawButtonsP2.jump || isTurboP2;
+    const isBDownP2 = rawButtonsP2.b || rawButtonsP2.jump;
+    setBtn2(NES_BTN.up, rawButtonsP2.up);
+    setBtn2(NES_BTN.down, rawButtonsP2.down);
+    setBtn2(NES_BTN.left, rawButtonsP2.left);
+    setBtn2(NES_BTN.right, rawButtonsP2.right);
+    setBtn2(NES_BTN.a, isADownP2);
+    setBtn2(NES_BTN.b, isBDownP2);
+    setBtn2(NES_BTN.start, effectiveStartP2);
+    setBtn2(NES_BTN.select, effectiveSelectP2);
 
     // 3. 3× 加速时间积分步进 (严格遵循公式: 增量乘以倍率)
     const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
@@ -427,8 +462,14 @@
 
       // 重置按键状态与缓冲
       Object.keys(rawButtons).forEach(k => { rawButtons[k] = false; });
+      Object.keys(rawButtonsP2).forEach(k => { rawButtonsP2[k] = false; });
       startHoldFrames = 0;
       selectHoldFrames = 0;
+      aHoldFrames = 0;
+      bHoldFrames = 0;
+      jumpHoldFrames = 0;
+      startHoldFramesP2 = 0;
+      selectHoldFramesP2 = 0;
       accumulator = 0;
       lastTime = 0;
       turboTick = 0;
@@ -465,12 +506,20 @@
       else if (b === "down") target.down = !!pressed;
       else if (b === "left") target.left = !!pressed;
       else if (b === "right") target.right = !!pressed;
-      else if (b === "a") target.a = !!pressed;
-      else if (b === "b") target.b = !!pressed;
-      else if (b === "ta") target.ta = !!pressed;
-      else if (b === "tb") target.tb = !!pressed;
-      else if (b === "jump") target.jump = !!pressed;
-      else if (b === "start") {
+      else if (b === "a" || b === "punch") {
+        target.a = !!pressed;
+        if (pressed && !isP2) aHoldFrames = 4;
+      } else if (b === "y" || b === "kick") {
+        target.b = !!pressed;
+        if (pressed && !isP2) bHoldFrames = 4;
+      } else if (b === "b" || b === "jump" || b === "l") {
+        target.jump = !!pressed;
+        if (pressed && !isP2) jumpHoldFrames = 6;
+      } else if (b === "x" || b === "sp" || b === "r" || b === "ta") {
+        target.sp = !!pressed;
+      } else if (b === "tb") {
+        target.b = !!pressed;
+      } else if (b === "start") {
         target.start = !!pressed;
         if (pressed) {
           if (isP2) startHoldFramesP2 = 8;

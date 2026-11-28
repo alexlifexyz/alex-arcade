@@ -248,6 +248,7 @@
     } else if (typeof window !== "undefined" && window.ROM_DATA) {
       romStr = base64ToBinary(window.ROM_DATA);
     }
+    cachedRomStr = romStr;
 
     if (!offscreenCanvas) {
       if (typeof document !== "undefined" && document.createElement) {
@@ -315,9 +316,65 @@
   // 3× 加速与标准时间积分 tick
   let lastTime = 0;
   let accumulator = 0;
+  let cachedRomStr = "";
+  const cheatOpts = { superball: false, star: false, reserve: false };
+
+  function syncHUDLives(isOn) {
+    if (!gb || !gb.BGCHRBank1 || gb.BGCHRBank1.length <= 7) return;
+    if (isOn) {
+      gb.BGCHRBank1[6] = 9;
+      gb.BGCHRBank1[7] = 9;
+    } else {
+      gb.BGCHRBank1[6] = 0;
+      gb.BGCHRBank1[7] = 2;
+    }
+  }
+
+  function applyMarioLandCheats() {
+    if (!gb) return;
+    if (cheatOpts.reserve) {
+      if (gb.ROM && gb.ROM.length > 0x1C53) gb.ROM[0x1C53] = 0x21;
+      if (gb.memory) gb.memory[0xDA15] = 0x99;
+      syncHUDLives(true);
+    } else {
+      if (gb.ROM && gb.ROM.length > 0x1C53) gb.ROM[0x1C53] = 0xEA;
+    }
+    if (gb.memory) {
+      if (cheatOpts.superball) {
+        gb.memory[0xFF99] = 2;
+        gb.memory[0xFFB5] = 2;
+      }
+      if (cheatOpts.star) {
+        gb.memory[0xC0D3] = 0x80;
+      }
+    }
+  }
+
+  function resetCore() {
+    if (!cachedRomStr) return;
+    const GameBoyCoreClass = (typeof window !== "undefined" && window.GameBoyCore) ? window.GameBoyCore : null;
+    if (!GameBoyCoreClass) return;
+    try {
+      gb = new GameBoyCoreClass(offscreenCanvas, cachedRomStr);
+      gb.start();
+      if (typeof window !== "undefined" && window.gbSettings) window.gbSettings[0] = true;
+      gb.audioHandle = {
+        writeAudioNoCallback: function(buffer) { pushAudioSamples(buffer); },
+        remainingBuffer: function() { return audioAvailable(); },
+        changeVolume: function() {}
+      };
+      gb.stopEmulator &= 1;
+      for (let i = 0; i < 60; i++) gb.run();
+      applyMarioLandCheats();
+      if (!isMute) activateAudio();
+    } catch (err) {
+      console.error("[GB CORE] reset exception:", err);
+    }
+  }
 
   function tick(timestamp) {
     if (!isBooted || !gb || isPaused) return;
+    applyMarioLandCheats();
 
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
     if (!lastTime) lastTime = now;
@@ -489,10 +546,39 @@
       return offscreenCanvas;
     },
     boot: boot,
+    reset: resetCore,
     tick: tick,
     setButton: setButton,
+    setSpeed: setSpeedMultiplier,
     setSpeedMultiplier: setSpeedMultiplier,
     setMute: setMute,
+    setMuted: setMute,
+    isMuted: function() { return isMute; },
+    isMute: function() { return isMute; },
+    getCheats: function() {
+      return [
+        { id: "superball", name: "超级弹力球花", desc: "保持大个子并随时投掷折射弹力球", active: !!cheatOpts.superball },
+        { id: "star", name: "闪烁星星护体", desc: "开启无惧碰撞的星星闪光状态", active: !!cheatOpts.star },
+        { id: "reserve", name: "蘑菇续关补给", desc: "保留充足挑战次数并同步右上角计数", active: !!cheatOpts.reserve }
+      ];
+    },
+    setCheat: function(id, on) {
+      if (!(id in cheatOpts)) return;
+      cheatOpts[id] = !!on;
+      if (gb) {
+        if (id === "reserve" && !on) {
+          if (gb.ROM && gb.ROM.length > 0x1C53) gb.ROM[0x1C53] = 0xEA;
+          if (gb.memory) gb.memory[0xDA15] = 2;
+          syncHUDLives(false);
+        } else if (id === "superball" && !on && gb.memory) {
+          gb.memory[0xFF99] = 0;
+          gb.memory[0xFFB5] = 0;
+        } else if (id === "star" && !on && gb.memory) {
+          gb.memory[0xC0D3] = 0;
+        }
+        applyMarioLandCheats();
+      }
+    },
 
     // 存档契约 (对接外壳底栏与存档卡)
     exportState: exportState,

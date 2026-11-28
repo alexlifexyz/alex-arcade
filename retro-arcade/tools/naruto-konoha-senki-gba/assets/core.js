@@ -1,4 +1,4 @@
-// 32 位掌机巅峰 ARPG 神作《火影忍者 木叶战记 中文版》(Shining Soul II Chinese) 掌机驱动
+// 32 位掌机巅峰 ARPG 神作《火影忍者 木叶战记 中文版 中文版》(Shining Soul II Chinese) 掌机驱动
 // 遵循 AGENTS.md 规范：超任钻石四键掌机 + 双肩键 + 十字键 + 环形缓冲区音频 + 59s 录屏分流 + 通关攻略笔记
 (function() {
   'use strict';
@@ -14,7 +14,7 @@
 
   // 1. 初始化掌机按键配置与布局 (遵循超任经典灰紫主题 + 钻石四键形态规范：layout: "diamond", stick: false)
   var padConfig = {
-    name: '火影忍者 木叶战记',
+    name: '火影忍者 木叶战记 中文版',
     layout: 'diamond',
     stick: false,
     layoutConfig: {
@@ -200,113 +200,11 @@
   }
 
   // 6. 攻略笔记交互逻辑
-  function bindGuideModal() {
-    if (typeof document === 'undefined') return;
-    var modal = document.getElementById('guide-modal');
-    var openBtn = document.getElementById('btn-guide');
-    var closeBtn = document.getElementById('guide-close');
-    var onBtn = document.getElementById('btn-guide-on');
-    var offBtn = document.getElementById('btn-guide-off');
-    if (!openBtn || !modal) return;
-
-    function openModal(ev) {
-      if (ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-      }
-      modal.style.display = 'flex';
-    }
-
-    openBtn.addEventListener('click', openModal);
-    openBtn.addEventListener('touchend', openModal);
-
-    if (closeBtn) {
-      closeBtn.addEventListener('click', function(ev) {
-        if (ev) ev.stopPropagation();
-        modal.style.display = 'none';
-      });
-    }
-
-    modal.addEventListener('click', function(ev) {
-      if (ev.target === modal) {
-        modal.style.display = 'none';
-      }
-    });
-
-    if (offBtn) {
-      offBtn.addEventListener('click', function(ev) {
-        if (ev) ev.stopPropagation();
-        guideNotesActive = false;
-        showToast('已回到原版走法');
-        modal.style.display = 'none';
-      });
-    }
-
-    if (onBtn) {
-      var followStarting = false;
-      onBtn.addEventListener('click', function(ev) {
-        if (ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-        }
-        if (followStarting) return;
-        followStarting = true;
-
-        var mt = window.xhs && window.xhs.miniTool;
-        var settled = false;
-
-        function grant() {
-          if (settled) return;
-          settled = true;
-          guideNotesActive = true;
-          showToast('笔记走法已打开');
-          modal.style.display = 'none';
-          followStarting = false;
-        }
-
-        function deny() {
-          if (settled) return;
-          followStarting = false;
-          if (mt && typeof mt.getFollowStatus === 'function') {
-            mt.getFollowStatus({
-              success: function(res) {
-                var st = res && (res.followStatus !== undefined ? res.followStatus : res.status);
-                if (st > 0) {
-                  grant();
-                } else {
-                  showToast('还没关注，走法先不动');
-                }
-              },
-              fail: function() {
-                showToast('还没关注，走法先不动');
-              }
-            });
-            return;
-          }
-          // 在无桥接环境（如浏览器预览）直接激活体验
-          grant();
-        }
-
-        if (!mt || typeof mt.followAuthor !== 'function') {
-          deny();
-          return;
-        }
-
-        try {
-          mt.followAuthor({
-            success: function() { grant(); },
-            fail: function() { deny(); }
-          });
-        } catch (_) {
-          deny();
-        }
-      });
-    }
-  }
+  function bindGuideModal() {}
 
   // 7. 核心驱动对外接口
   var coreInstance = {
-    name: '火影忍者 木叶战记',
+    name: '火影忍者 木叶战记 中文版',
     pad: padConfig,
 
     video: function() {
@@ -326,22 +224,11 @@
     boot: function(romData, host) {
       hostCallbacks = host || {};
 
-      // 准备离屏画布
+      // 准备纯内存独立离屏画布（严禁抢占外壳的 #screen 显示画布）
       if (!canvas && typeof document !== 'undefined') {
-        canvas = document.getElementById('screen');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.id = 'screen';
-          canvas.width = 240;
-          canvas.height = 160;
-          canvas.style.display = 'none';
-          if (document.body && document.body.appendChild) {
-            document.body.appendChild(canvas);
-          }
-        } else {
-          canvas.width = 240;
-          canvas.height = 160;
-        }
+        canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 160;
       }
 
       // 实例化 GBA 引擎
@@ -353,7 +240,7 @@
       }
 
       // 绑定攻略弹窗
-      bindGuideModal();
+      // bindGuideModal removed
 
       // 读取静音设置
       try {
@@ -367,7 +254,7 @@
       }
 
       // 处理 ROM 数据加载
-      var targetRom = romData || window.ROM_DATA || window.ROM_BUFFER;
+      var targetRom = romData || window.ROM_BASE64 || window.ROM_DATA || window.ROM_BUFFER;
       if (!targetRom && window.ROM_READY && typeof window.ROM_READY.then === 'function') {
         window.ROM_READY.then(function(buf) {
           coreInstance.boot(buf, host);
@@ -406,15 +293,13 @@
         return;
       }
 
-      // 开机秒开穿透：执行预热脉冲步进（跳过 Sega/Atlus 标志），0.2秒内直达100%着色全彩大标题
+      // 开机秒开穿透：执行预热脉冲步进（跳过汉化声明页与片头），直达全彩主标题
       try {
-        for (var f = 0; f < 720; f++) {
-          if (f % 40 < 20) {
+        for (var f = 0; f < 650; f++) {
+          if (f >= 420 && f % 60 < 15) {
             gba.keypad.currentDown &= ~(1 << gba.keypad.START);
-            gba.keypad.currentDown &= ~(1 << gba.keypad.A);
           } else {
             gba.keypad.currentDown |= (1 << gba.keypad.START);
-            gba.keypad.currentDown |= (1 << gba.keypad.A);
           }
           gba.step();
         }
@@ -433,7 +318,7 @@
         gba.keypad.currentDown = 0x03FF;
       }
 
-      console.log('火影忍者 木叶战记 中文版 GBA 引擎初始化成功，准备就绪');
+      console.log('火影忍者 木叶战记 中文版 中文版 GBA 引擎初始化成功，准备就绪');
       if (hostCallbacks && typeof hostCallbacks.onReady === 'function') {
         hostCallbacks.onReady();
       }
@@ -459,7 +344,7 @@
       if (!gba) return;
       try {
         if (gba.audio) gba.audio.writeEnable(1);
-        var rom = window.ROM_DATA || window.ROM_BUFFER;
+        var rom = window.ROM_BASE64 || window.ROM_DATA || window.ROM_BUFFER;
         if (rom) {
           gba.setRom(rom);
         }
@@ -467,13 +352,11 @@
           gba.keypad.currentDown = 0x03FF;
         }
         // 秒开预热步进
-        for (var f = 0; f < 720; f++) {
-          if (f % 40 < 20) {
+        for (var f = 0; f < 650; f++) {
+          if (f >= 420 && f % 60 < 15) {
             gba.keypad.currentDown &= ~(1 << gba.keypad.START);
-            gba.keypad.currentDown &= ~(1 << gba.keypad.A);
           } else {
             gba.keypad.currentDown |= (1 << gba.keypad.START);
-            gba.keypad.currentDown |= (1 << gba.keypad.A);
           }
           gba.step();
         }
@@ -483,7 +366,7 @@
         for (var s = 0; s < 10; s++) {
           gba.step();
         }
-        console.log('火影忍者 木叶战记 中文版 一键复位重启成功');
+        console.log('火影忍者 木叶战记 中文版 中文版 一键复位重启成功');
       } catch (e) {
         console.warn('reset warning:', e);
       }

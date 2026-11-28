@@ -204,22 +204,34 @@
   function tick() {
     if (!nes) return;
 
-    // 1. 胶囊键与跳跃键缓冲衰减
-    const effectiveStart = rawButtons.start || (startHoldFrames > 0);
+    // 1. 胶囊键与跳跃键缓冲衰减 (1P & 2P)
     if (startHoldFrames > 0) startHoldFrames--;
-
-    const effectiveSelect = rawButtons.select || (selectHoldFrames > 0);
     if (selectHoldFrames > 0) selectHoldFrames--;
+    if (startHoldFramesP2 > 0) startHoldFramesP2--;
+    if (selectHoldFramesP2 > 0) selectHoldFramesP2--;
+
+    const effectiveStart = rawButtons.start || rawButtonsP2.start || (startHoldFrames > 0) || (startHoldFramesP2 > 0);
+    const effectiveSelect = rawButtons.select || rawButtonsP2.select || (selectHoldFrames > 0) || (selectHoldFramesP2 > 0);
+    const effectiveStartP2 = rawButtonsP2.start || (startHoldFramesP2 > 0);
+    const effectiveSelectP2 = rawButtonsP2.select || (selectHoldFramesP2 > 0);
 
     const effectiveJump = rawButtons.jump || (jumpHoldFrames > 0);
     if (jumpHoldFrames > 0) jumpHoldFrames--;
 
-    // 2. 将按键状态写入 NES 控制器
+    // 2. 将按键状态写入 NES 控制器 (1P & 2P 双手柄独立)
     const setBtn = (btnIndex, isDown) => {
       if (isDown) {
         nes.buttonDown(1, btnIndex);
       } else {
         nes.buttonUp(1, btnIndex);
+      }
+    };
+
+    const setBtn2 = (btnIndex, isDown) => {
+      if (isDown) {
+        nes.buttonDown(2, btnIndex);
+      } else {
+        nes.buttonUp(2, btnIndex);
       }
     };
 
@@ -246,6 +258,18 @@
     // B (踢腿/取消) 判定：踢腿键 / 跳跃键(A+B)
     const isBDown = rawButtons.b || effectiveJump;
     setBtn(NES_BTN.b, isBDown);
+
+    // 2P 控制器同步
+    const isADownP2 = rawButtonsP2.a || rawButtonsP2.jump;
+    const isBDownP2 = rawButtonsP2.b || rawButtonsP2.jump;
+    setBtn2(NES_BTN.up, rawButtonsP2.up);
+    setBtn2(NES_BTN.down, rawButtonsP2.down);
+    setBtn2(NES_BTN.left, rawButtonsP2.left);
+    setBtn2(NES_BTN.right, rawButtonsP2.right);
+    setBtn2(NES_BTN.start, effectiveStartP2);
+    setBtn2(NES_BTN.select, effectiveSelectP2);
+    setBtn2(NES_BTN.a, isADownP2);
+    setBtn2(NES_BTN.b, isBDownP2);
 
     // 3. 3× 加速时间积分步进 (严格遵循公式：增量乘以倍率)
     const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
@@ -393,6 +417,19 @@
       }
     },
 
+    reset: function() {
+      Object.keys(rawButtons).forEach(k => rawButtons[k] = false);
+      Object.keys(rawButtonsP2).forEach(k => rawButtonsP2[k] = false);
+      startHoldFrames = 0;
+      selectHoldFrames = 0;
+      startHoldFramesP2 = 0;
+      selectHoldFramesP2 = 0;
+      jumpHoldFrames = 0;
+      turboTick = 0;
+      const rom = (typeof window !== "undefined" && window.ROM_DATA) ? window.ROM_DATA : null;
+      this.boot(rom);
+    },
+
     setSpeed: function(mul) {
       speedMultiplier = Math.max(1, Math.min(3, mul || 1));
       accumulator = 0;
@@ -490,4 +527,19 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = coreInstance;
   }
+})();
+/* V21_MUTE_SHIM */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c) return;
+  if (typeof c.setMute !== 'function') {
+    c.setMute = function (m) {
+      if (typeof c.setMuted === 'function') return c.setMuted(m);
+      c._v21Muted = !!m;
+      return c._v21Muted;
+    };
+  }
+  if (typeof c.setMuted !== 'function') c.setMuted = c.setMute;
+  if (typeof c.isMuted !== 'function') c.isMuted = function () { return !!c._v21Muted; };
+  if (typeof c.isMute !== 'function') c.isMute = c.isMuted;
 })();

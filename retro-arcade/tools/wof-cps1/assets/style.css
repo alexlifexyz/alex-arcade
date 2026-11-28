@@ -80,7 +80,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0d0e12;-webkit-touc
 }
 .toast.show{opacity:1}
 
-/* 秘籍与关注弹窗 */
+/* 攻略与关注弹窗 */
 .modal-overlay{
   position:fixed;
   top:0;

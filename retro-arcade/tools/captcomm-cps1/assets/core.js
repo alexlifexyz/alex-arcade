@@ -78,7 +78,8 @@
     jump: BTN_JUMP,
     special: BTN_SPECIAL,
     start: BTN_START,
-    coin: BTN_COIN
+    coin: BTN_COIN,
+    select: BTN_COIN
   };
 
   let turboCounter = 0;
@@ -455,17 +456,15 @@
       }
       imgData = offscreenCtx.createImageData(vidW, vidH);
 
-      // 自检画面几乎全黑。步进到全彩标题再交给外壳，避免首屏被当成卡死。
+      // 自检画面几乎全黑。步进到全彩标题后再投 1 币交给外壳，避免首屏被当成卡死或点开始无效。
       stepFrames(30, 0);
-      stepFrames(12, BTN_COIN);
-      stepFrames(8, 0);
-      stepFrames(12, BTN_START);
-      stepFrames(20, 0);
       let warmed = 0;
       while (warmed < 1500 && visibleRatio() < 0.22) {
         stepFrames(30, 0);
         warmed += 30;
       }
+      stepFrames(10, BTN_COIN);
+      stepFrames(20, 0);
       renderFrame();
 
       initialCleanState = saveNativeState();
@@ -558,6 +557,9 @@
     isMuted: function () {
       return isMuted;
     },
+    isMute: function () {
+      return isMuted;
+    },
     setMute: function (flag) {
       isMuted = !!flag;
       if (masterGainNode) {
@@ -570,6 +572,13 @@
           ringR[i] = 0;
         }
       }
+    },
+    setMuted: function (flag) {
+      this.setMute(flag);
+    },
+    toggleMute: function () {
+      this.setMute(!isMuted);
+      return isMuted;
     },
     audioDiag: function () {
       return {
@@ -600,6 +609,7 @@
         lastFrameTime = 0;
         accumTime = 0;
         isCrashed = false;
+        if (!isMuted) activateAudio();
       } catch (err) {
         console.error("reset error:", err);
       }
@@ -620,12 +630,16 @@
       }
       loadNativeState(base64ToUint8Array(stateObj.s));
       isCrashed = false;
+      if (!isMuted) activateAudio();
     },
     setSpeed: function (mult) {
       speedMultiplier = (mult && mult > 1) ? mult : 1;
     },
     setSpeedMultiplier: function (mult) {
       speedMultiplier = (mult && mult > 1) ? mult : 1;
+    },
+    getAudioNode: function () {
+      return masterGainNode || scriptNode || null;
     },
     connectRecordingAudio: function () {
       if (isMuted) return null;
@@ -635,6 +649,15 @@
       }
       if (!audioCtx || typeof audioCtx.createMediaStreamDestination !== "function") {
         return null;
+      }
+      let track = null;
+      if (recDest && recDest.stream) {
+        const prevTracks = recDest.stream.getAudioTracks();
+        if (prevTracks && prevTracks.length && prevTracks[0].readyState === "live") {
+          track = prevTracks[0];
+        } else {
+          recDest = null;
+        }
       }
       if (!recDest) {
         try {
@@ -647,7 +670,7 @@
         }
       }
       const tracks = recDest.stream.getAudioTracks();
-      return tracks && tracks.length ? tracks[0] : null;
+      return tracks && tracks.length ? tracks[0] : track;
     }
   };
 })();

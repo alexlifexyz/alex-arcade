@@ -1,62 +1,894 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>三国志3 中文版</title>
-  <link rel="stylesheet" href="./assets/style.css" />
-  <script>
-    window.addEventListener('error', function(e) {
-      console.error('[UNCAUGHT ERROR]', e);
-      var msg = (e && e.message) ? e.message : String(e);
-      var box = document.getElementById('debug-err');
-      if (!box) {
-        box = document.createElement('div');
-        box.id = 'debug-err';
-        box.style.cssText = 'position:fixed;top:10px;left:10px;right:10px;background:rgba(200,0,0,0.9);color:#fff;padding:12px;border-radius:8px;font-size:12px;z-index:99999;word-break:break-all;';
-        document.body.appendChild(box);
-      }
-      box.textContent = '运行异常: ' + msg;
-    });
-    window.addEventListener('unhandledrejection', function(e) {
-      console.error('[UNHANDLED REJECTION]', e);
-    });
-  </script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>三国志3</title>
+<script src="handheld/guard.js"></script>
+<style>
+  :root { color-scheme: dark; }
+  [hidden] { display: none !important; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #0b0c10;
+    color: #16161c;
+    touch-action: manipulation;
+    font: 14px/1.4 PingFang SC, sans-serif;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  #styles {
+    width: 100%;
+    max-width: 440px;
+    margin: 8px auto 4px;
+    padding: 0 8px 8px;
+    text-align: center;
+    white-space: normal;
+  }
+  #styles button, #quick button {
+    font: inherit;
+    color: #fff;
+    background: rgba(255,255,255,0.12);
+    border: 0;
+    border-radius: 12px;
+    height: 32px;
+    padding: 0 12px;
+    margin-left: 8px;
+  }
+  #styles button {
+    display: inline-block;
+    background: #fff;
+    color: #16161c;
+    height: 36px;
+    padding: 0 10px;
+    margin: 6px 4px 0 0;
+    font-size: 13px;
+    font-weight: 700;
+    border: 1px solid #16161c;
+  }
+  #styles button.is-on {
+    background: #16161c;
+    color: #fff;
+    box-shadow: 0 0 0 2px #16161c;
+  }
+  #deck-controls {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    padding: 0 16px calc(env(safe-area-inset-bottom, 0px) * 0.58 + 11px);
+    box-sizing: border-box;
+    pointer-events: none;
+  }
+  #toolbar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-bottom: 0;
+    pointer-events: auto;
+  }
+  #toolbar button {
+    height: 38px;
+    border: 1px solid rgba(255,255,255,0.26);
+    border-radius: 14px;
+    background: rgba(12,14,24,0.18);
+    color: rgba(255,255,255,0.92);
+    font: 600 12px/1 PingFang SC, sans-serif;
+    letter-spacing: 0.5px;
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 6px rgba(0,0,0,0.10);
+    touch-action: manipulation;
+  }
+  #toolbar button.is-on {
+    background: rgba(255,255,255,0.28);
+    border-color: rgba(255,255,255,0.45);
+  }
+  #toolbar button:active { background: rgba(255,255,255,0.26); }
+  body.is-light-shell #toolbar button {
+    background: rgba(255,255,255,0.32);
+    border-color: rgba(20,26,42,0.14);
+    color: rgba(24,30,46,0.82);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.75), 0 2px 6px rgba(0,0,0,0.05);
+  }
+  body.is-light-shell #toolbar button.is-on {
+    background: rgba(20,26,42,0.16);
+    border-color: rgba(20,26,42,0.28);
+    color: #141824;
+  }
+  body.look-night #toolbar button {
+    background: rgba(255,255,255,0.08);
+    border-color: rgba(255,255,255,0.20);
+  }
+  #app {
+    position: relative;
+    padding: 0;
+    box-sizing: border-box;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  body.is-land #app { padding: 0; }
+  #stage { width: 100%; max-width: none; margin: 0 auto; padding: 0; box-sizing: border-box; }
+  #stage.is-land { width: 100%; max-width: none; padding: 0; }
+  body.is-land #deck-controls {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 0 16px max(6px, env(safe-area-inset-bottom, 0px));
+    z-index: 25;
+  }
+  body.is-land #toolbar {
+    max-width: 296px;
+    margin: 0 auto;
+    gap: 8px;
+  }
+  body.is-land #toolbar button {
+    height: 30px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  #skin, #sink, #keys, #veil { display: none !important; }
+  #land-deck { display: block; width: 100%; height: 100%; touch-action: none; }
+  #play {
+    position: relative;
+    background: transparent;
+    border-radius: 0;
+    overflow: visible;
+  }
+  body.is-land #play {
+    background: transparent;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+  #screen-box {
+    padding: 0;
+    background: transparent;
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  #band {
+    position: absolute;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    pointer-events: none;
+  }
+  body.is-land #band {
+    position: absolute;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    z-index: 3;
+    pointer-events: none;
+  }
+  body.is-land #band::before { content: none; }
+  #chip-orient, #chip-color {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 9px;
+    border: 1px solid rgba(255,255,255,0.22);
+    border-radius: 11px;
+    background: rgba(255,255,255,0.08);
+    color: rgba(255,255,255,0.92);
+    font: 600 10.5px/1 PingFang SC, sans-serif;
+    letter-spacing: 0.5px;
+  }
+  .chip-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 12px;
+    height: 12px;
+    line-height: 1;
+  }
+  .chip-ico svg {
+    display: block;
+    width: 12px;
+    height: 12px;
+  }
+  .chip-dots {
+    display: grid;
+    grid-template-columns: repeat(2, 4.5px);
+    grid-template-rows: repeat(2, 4.5px);
+    gap: 2px;
+  }
+  .chip-dots i { display: block; border-radius: 50%; box-shadow: inset 0 -1px 1px rgba(0,0,0,0.35), 0 0 1px rgba(0,0,0,0.5); }
+  .chip-dots i:nth-child(1) { background: #ef4444; }
+  .chip-dots i:nth-child(2) { background: #38bdf8; }
+  .chip-dots i:nth-child(3) { background: #22c55e; }
+  .chip-dots i:nth-child(4) { background: #facc15; }
+  #chip-orient:active, #chip-color:active { background: rgba(255,255,255,0.22); }
+  #card-img { width: 100%; border-radius: 10px; display: block; background: #15161b; }
+  #screen { position: absolute; z-index: 2; display: block; background: transparent; touch-action: none; border-radius: 14px; overflow: hidden; pointer-events: none; }
+  #skin-wrap {
+    position: relative;
+    line-height: 0;
+    touch-action: none;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  body.is-land #styles { display: none; }
+  body.is-turn { overflow: hidden; }
+  body.is-turn #app {
+    position: fixed;
+    width: 100vh;
+    height: 100vw;
+    top: 0;
+    left: 100vw;
+    margin: 0;
+    padding: 0;
+    -webkit-transform: rotate(90deg);
+    transform: rotate(90deg);
+    -webkit-transform-origin: 0 0;
+    transform-origin: 0 0;
+    overflow: hidden;
+  }
+  #land-menu {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    z-index: 30;
+    height: 30px;
+    padding: 0 14px;
+    border: 1px solid rgba(255,255,255,0.26);
+    border-radius: 15px;
+    background: rgba(20,21,26,0.86);
+    color: #fff;
+    font: 600 11px/1 PingFang SC, sans-serif;
+    letter-spacing: 0.6px;
+  }
+  #quick {
+    position: fixed;
+    left: 0; right: 0; top: 0; bottom: 0;
+    z-index: 40;
+    background: rgba(0,0,0,0.45);
+    padding: 72px 0 24px;
+  }
+  #quick:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #quick .sheet {
+    width: 320px;
+    max-width: calc(100% - 72px);
+    margin: 0;
+    padding: 10px 6px 4px;
+    font-size: 0;
+    background: #f7f7f8;
+    border-radius: 18px;
+  }
+  .sheet-compact {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    width: 300px;
+  }
+  .sheet-compact button.wide { grid-column: 1 / -1; }
+  #quick .sheet-compact { width: 300px; }
+  #set-sheet, #save-sheet { align-items: center; }
+  .sheet-3col { grid-template-columns: repeat(3, 1fr) !important; }
+  #quick .sheet-3col button { white-space: nowrap; padding: 0 6px; }
+  .modal {
+    position: fixed;
+    top: 0; right: 0; bottom: 0; left: 0;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.55);
+    padding: 0 20px;
+  }
+  .modal .panel {
+    width: 100%;
+    max-width: 320px;
+    max-height: calc(100% - 24px);
+    overflow-y: auto;
+    box-sizing: border-box;
+    background: var(--modal-bg, #26272b);
+    border: 1px solid var(--modal-border, rgba(255,255,255,0.12));
+    border-radius: 18px;
+    padding: 15px 16px;
+    color: var(--modal-text, #f2f2f4);
+  }
+  .panel-h {
+    position: relative;
+    font: 600 17px/1.2 PingFang SC, sans-serif;
+    margin-bottom: 14px;
+  }
+  .panel-x {
+    position: absolute;
+    right: -8px;
+    top: -8px;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--modal-closebg, transparent);
+    color: var(--modal-closetext, #c9c9cf);
+    cursor: pointer;
+    font-size: 0;
+    line-height: 0;
+  }
+  .panel-x::before,
+  .panel-x::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 15px;
+    height: 2px;
+    background: currentColor;
+    border-radius: 1px;
+    pointer-events: none;
+  }
+  .panel-x::before {
+    transform: translate(-50%, -50%) rotate(45deg);
+  }
+  .panel-x::after {
+    transform: translate(-50%, -50%) rotate(-45deg);
+  }
+  .panel-btn {
+    width: 100%;
+    height: 44px;
+    margin-top: 8px;
+    border: 1px solid var(--modal-btnborder, rgba(255,255,255,0.14));
+    border-radius: 12px;
+    background: var(--modal-btn, rgba(255,255,255,0.08));
+    color: var(--modal-btntext, #e6e6ea);
+    font: 600 14px/1 PingFang SC, sans-serif;
+  }
+  .panel-btn.wide { margin-top: 12px; }
+  .slot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    border: 1px solid var(--modal-surfaceborder, rgba(255,255,255,0.08));
+    border-radius: 12px;
+    background: var(--modal-surface, rgba(255,255,255,0.04));
+  }
+  .slot b { font: 600 14px/1 PingFang SC, sans-serif; }
+  .panel-hint { margin-top: 10px; font: 11px/1.5 PingFang SC, sans-serif; color: var(--modal-muted, #8e8e96); }
+  .slot .slot-meta { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 11px/1 PingFang SC, sans-serif; color: var(--modal-sub, #9a9aa2); }
+  .slot button {
+    height: 34px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--modal-btn, rgba(255,255,255,0.12));
+    color: var(--modal-btntext, #e6e6ea);
+    font: 600 12px/1 PingFang SC, sans-serif;
+  }
+  .slot button.primary { background: var(--modal-accent, #e8473b); color: var(--modal-accenttext, #fff); }
+  .panel-lbl { margin: 11px 0 6px; font: 12px/1 PingFang SC, sans-serif; color: var(--modal-sub, #c9c9cf); }
+  .seg {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    padding: 3px;
+    border-radius: 20px;
+    background: var(--modal-surface, rgba(255,255,255,0.08));
+  }
+  .seg.seg-2 { grid-template-columns: repeat(2, 1fr); }
+  .seg button {
+    height: 32px;
+    border: 0;
+    border-radius: 16px;
+    background: transparent;
+    color: var(--modal-sub, #c9c9cf);
+    font: 13px/1 PingFang SC, sans-serif;
+  }
+  .seg button.is-on { background: var(--modal-accent, #e8473b); color: var(--modal-accenttext, #fff); font-weight: 600; }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 12px;
+    font: 600 13.5px/1 PingFang SC, sans-serif;
+    color: var(--modal-text, #ffffff);
+  }
+  .row .switch {
+    width: 46px;
+    height: 28px;
+    border: 1.5px solid rgba(255,255,255,0.32);
+    border-radius: 14px;
+    background: rgba(0, 0, 0, 0.55);
+    position: relative;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: background .15s, border-color .15s;
+  }
+  .row .switch.is-on {
+    background: #e8473b;
+    border-color: #e8473b;
+  }
+  .row .switch i {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 21px;
+    height: 21px;
+    border-radius: 50%;
+    background: #e2e8f0;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.6);
+    transition: left .15s, background .15s;
+  }
+  .row .switch.is-on i {
+    left: 20px;
+    background: #ffffff;
+  }
+  #set-sheet {
+    position: fixed;
+    top: 0; right: 0; bottom: 0; left: 0;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.42);
+  }
+  /* 快捷双入口：全屏与通关攻略 */
+  .quick-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 14px;
+    margin-bottom: 4px;
+  }
+  .quick-row .quick-btn {
+    flex: 1;
+    height: 40px;
+    border-radius: 10px;
+    font: 600 13px/1 PingFang SC, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    background: var(--modal-accent, #e8473b);
+    color: var(--modal-accenttext, #ffffff);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    letter-spacing: 0.3px;
+    transition: transform .12s, filter .12s;
+  }
+  .quick-row .quick-btn:active {
+    transform: scale(0.97);
+    filter: brightness(0.9);
+  }
+
+  /* 通关攻略二级独立弹窗 */
+  #cheats-sheet {
+    position: fixed;
+    top: 0; right: 0; bottom: 0; left: 0;
+    inset: 0;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.55);
+  }
+  .cheats-follow-card {
+    background: var(--modal-surface, rgba(255,255,255,0.06));
+    border: 1px solid var(--modal-surfaceborder, rgba(255,255,255,0.14));
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .cheats-follow-card .f-title {
+    font: 700 13px/1.2 PingFang SC, sans-serif;
+    color: var(--modal-accent, #e8473b);
+    margin-bottom: 4px;
+  }
+  .cheats-follow-card .f-tip {
+    font: 11px/1.5 PingFang SC, sans-serif;
+    color: var(--modal-sub, #cbd5e1);
+    margin-bottom: 10px;
+  }
+  .cheats-follow-btn {
+    width: 100%;
+    height: 36px;
+    background: var(--modal-accent, #e8473b);
+    border: 0;
+    border-radius: 8px;
+    color: var(--modal-accenttext, #ffffff);
+    font: 700 13px/1 PingFang SC, sans-serif;
+    cursor: pointer;
+    transition: filter .12s;
+  }
+  .cheats-follow-btn:active {
+    filter: brightness(0.9);
+  }
+  .cheats-follow-btn.is-followed {
+    background: var(--modal-btn, rgba(255,255,255,0.12));
+    color: var(--modal-sub, #94a3b8);
+    cursor: default;
+  }
+  .cheats-list {
+    display: flex;
+    flex-direction: column;
+  }
+  .cheats-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--modal-surfaceborder, rgba(255,255,255,0.06));
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .cheats-item .info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-right: 12px;
+  }
+  .cheats-item .info .name {
+    font: 600 13px/1.2 PingFang SC, sans-serif;
+    color: var(--modal-text, #fff);
+  }
+  .cheats-item .info .desc {
+    font: 11px/1.4 PingFang SC, sans-serif;
+    color: var(--modal-muted, #94a3b8);
+  }
+  .cheats-box {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    border-radius: 6px;
+    border: 2px solid rgba(255,255,255,0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: transparent;
+    font: 800 14px/1 PingFang SC, sans-serif;
+    transition: all .15s ease;
+  }
+  .cheats-box.is-checked {
+    background: var(--modal-accent, #e8473b);
+    border-color: var(--modal-accent, #e8473b);
+    color: #ffffff;
+  }
+  .cheats-footnote {
+    font: 10px/1.4 PingFang SC, sans-serif;
+    color: var(--modal-muted, #64748b);
+    margin-top: 12px;
+    text-align: center;
+  }
+
+  /* 全屏模式：透明虚拟按键浮层 + 右上角常驻极淡双胶囊 */
+  body.is-fullscreen {
+    background: #000 !important;
+    overflow: hidden !important;
+  }
+  body.is-fullscreen #band,
+  body.is-fullscreen #deck-controls,
+  body.is-fullscreen #land-menu,
+  body.is-fullscreen #quick,
+  body.is-fullscreen #set-sheet,
+  body.is-fullscreen #cheats-sheet,
+  body.is-fullscreen #save-sheet,
+  body.is-fullscreen #card-sheet {
+    display: none !important;
+  }
+  body.is-fullscreen #skin-wrap {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 20;
+  }
+  body.is-fullscreen #stage {
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+  body.is-fullscreen #screen {
+    border-radius: 0 !important;
+  }
+
+  #fullscreen-overlay {
+    position: fixed;
+    top: 0; right: 0; bottom: 0; left: 0;
+    inset: 0;
+    z-index: 100;
+    pointer-events: none;
+    transition: opacity .25s ease;
+  }
+  #fullscreen-overlay.is-visible {
+    opacity: 1;
+    pointer-events: none;
+  }
+  #fullscreen-overlay.is-hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .fs-top-pills {
+    position: absolute;
+    top: 12px;
+    right: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: auto;
+  }
+  .fs-pill {
+    background: rgba(10, 10, 16, 0.36);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: rgba(255, 255, 255, 0.72);
+    font: 600 11px/1 PingFang SC, sans-serif;
+    padding: 6px 11px;
+    border-radius: 16px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    touch-action: manipulation;
+    transition: background .15s ease, color .15s ease, border-color .15s ease;
+  }
+  .fs-pill:active {
+    background: rgba(255, 255, 255, 0.26);
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.55);
+  }
+  .fs-pill.is-off {
+    background: rgba(10, 10, 16, 0.24);
+    color: rgba(255, 255, 255, 0.54);
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+  .fs-pill .fs-pill-ico {
+    font-size: 13px;
+    font-weight: 700;
+  }
+  #quick .quick-panel {
+    width: 360px;
+    max-width: calc(100% - 56px);
+    background: var(--modal-bg, #1b1c22);
+    border: 1px solid var(--modal-border, rgba(255,255,255,0.10));
+    border-radius: 22px;
+    padding: 16px 16px 18px;
+    box-shadow: 0 22px 46px rgba(0,0,0,0.45);
+  }
+  #quick .quick-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--modal-text, #f2f2f4);
+    font: 700 15px/1 PingFang SC, sans-serif;
+    padding: 2px 2px 14px;
+    margin-bottom: 8px;
+  }
+  #quick .quick-head .panel-x {
+    top: -12px;
+    right: -8px;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--modal-closebg, transparent);
+    color: var(--modal-closetext, rgba(255,255,255,0.55));
+    font-size: 0;
+    line-height: 0;
+    padding: 0;
+  }
+  #quick .quick-models {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  #quick .quick-models button {
+    width: 100%;
+    height: 86px;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 16px;
+    background: var(--modal-surface, rgba(255,255,255,0.08));
+    border: 1px solid var(--modal-surfaceborder, rgba(255,255,255,0.14));
+    color: var(--modal-text, #f2f2f4);
+    padding: 0;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  }
+  #quick .quick-models button b {
+    font: 800 16px/1 PingFang SC, sans-serif;
+    letter-spacing: 0.5px;
+    color: var(--modal-text, #f2f2f4);
+  }
+  #quick .quick-models button span {
+    font: 500 10px/1 PingFang SC, sans-serif;
+    color: var(--modal-muted, rgba(255,255,255,0.65));
+  }
+  #quick .quick-models button.is-on {
+    background: var(--modal-accent, #e8473b) !important;
+    border-color: var(--modal-accent, #e8473b) !important;
+    color: var(--modal-accenttext, #ffffff) !important;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+  }
+  #quick .quick-models button.is-on b {
+    color: var(--modal-accenttext, #ffffff) !important;
+  }
+  #quick .quick-models button.is-on span {
+    color: var(--modal-accenttext, #ffffff) !important;
+    opacity: 0.88;
+  }
+  #quick .quick-models button:active { transform: scale(0.97); }
+  #lab-toast {
+    position: fixed;
+    z-index: 50;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.82);
+    color: #fff;
+    padding: 8px 12px;
+    border-radius: 999px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  #lab-toast.show { opacity: 1; }
+  #game-frame {
+    position: fixed;
+    left: -5000px;
+    top: 0;
+    width: 480px;
+    height: 720px;
+    opacity: 0;
+    pointer-events: none;
+    border: 0;
+  }
+</style>
 </head>
-<body>
-  <div id="toast" class="toast"></div>
-
-  <!-- SFC 隐藏工作容器 -->
-  <div id="sfc-container" style="position:fixed;left:-9999px;top:-9999px;width:256px;height:224px;visibility:hidden;pointer-events:none;"></div>
-
-  <!-- 双层服务检修控制底栏 -->
-  <div id="deck-controls">
-    <!-- 第二层：辅助控制层 (左侧复位，右侧声音，左右工整对称) -->
-    <div id="toolbar-sub">
-      <button id="btn-reset" type="button">复位</button>
-      <button id="btn-sound" type="button">声音</button>
+<body class="look-clear">
+<div id="app">
+<select id="view" hidden><option value="portrait">竖屏</option><option value="landscape">横屏</option></select>
+<select id="game" hidden><option value="mario-nes">马里奥</option></select>
+<select id="profile" hidden><option value="two">两键</option></select>
+<div id="stage">
+  <div id="play">
+    <div id="screen-box">
+      <canvas id="screen" width="390" height="366"></canvas>
     </div>
-    <!-- 第一层：系统控制工具栏 (标准4键) -->
-    <div id="toolbar">
-      <button id="btn-save" type="button">存档</button>
-      <button id="btn-fast" type="button">3× 加速</button>
-      <button id="btn-settings" type="button">设置</button>
-      <button id="btn-record" type="button">59s 录屏</button>
+    <div id="band">
+      <button id="chip-orient" type="button"><span class="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></span>横屏</button>
+      <button id="chip-color" type="button"><span class="chip-dots"><i></i><i></i><i></i><i></i></span>配色</button>
+    </div>
+    <div id="skin-wrap">
+      <canvas id="land-deck"></canvas>
+      <img id="skin" alt="掌机按键" draggable="false">
+      <img id="sink" alt="" draggable="false">
+      <div id="veil"></div>
+      <div id="keys"></div>
     </div>
   </div>
-
-  <canvas id="main-canvas"></canvas>
-
-  <!-- iOS 物理静音键穿透与 AudioSession 提权组件 -->
-  <audio id="bgm-unlocker" playsinline webkit-playsinline loop src="data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA" style="display:none;"></audio>
-
-  <script src="./assets/config.js"></script>
-  <script src="./assets/xhs-bridge.js"></script>
-  <script src="./assets/lzstring.js"></script>
-  <script src="./assets/sfc.min.js"></script>
-  <script src="./assets/rom.js"></script>
-  <script src="./assets/core.js"></script>
-  <script src="./assets/skin.js"></script>
-  <script src="./assets/shell.js"></script>
+  <div id="deck-controls">
+    <div id="toolbar">
+      <button type="button" data-tool="save">存档</button>
+      <button type="button" data-tool="fast">加速</button>
+      <button type="button" data-tool="settings">设置</button>
+      <button type="button" data-tool="record">录制</button>
+    </div>
+  </div>
+</div>
+<div id="styles" hidden></div>
+<button id="land-menu" type="button" hidden>MENU</button>
+<div id="quick" hidden>
+  <div class="quick-panel">
+    <div class="quick-head">切换掌机<em class="panel-x" data-tool="close">×</em></div>
+    <div class="quick-models">
+      <button type="button" data-skin="gba"><b>GBA</b><span>拱桥肩键 · 双键</span></button>
+      <button type="button" data-skin="snes"><b>超任</b><span>四色圆盘 · 四键</span></button>
+      <button type="button" data-skin="gbc"><b>GBC</b><span>弧底镜面 · 双键</span></button>
+    </div>
+  </div>
+</div>
+<div id="save-sheet" class="modal" hidden>
+  <div class="panel">
+    <div class="panel-h">存档<em class="panel-x" data-tool="close-save">×</em></div>
+    <div class="slot" data-slot="1"><b>存档 1</b><span class="slot-meta">空</span><button data-tool="save1">存档</button><button data-tool="load1" hidden>读档</button><button data-tool="exp1" hidden>导出</button></div>
+    <div class="slot" data-slot="2"><b>存档 2</b><span class="slot-meta">空</span><button data-tool="save2">存档</button><button data-tool="load2" hidden>读档</button><button data-tool="exp2" hidden>导出</button></div>
+    <div class="slot" data-slot="3"><b>存档 3</b><span class="slot-meta">空</span><button data-tool="save3">存档</button><button data-tool="load3" hidden>读档</button><button data-tool="exp3" hidden>导出</button></div>
+    <button class="panel-btn" data-tool="imp">导入存档</button>
+    <div class="panel-hint">导出会生成一张存档卡图片，可保存到相册或发给好友；导入时从相册选这张图片即可。</div>
+  </div>
+</div>
+<div id="card-sheet" class="modal" hidden>
+  <div class="panel">
+    <div class="panel-h">存档卡<em class="panel-x" data-tool="close-card">×</em></div>
+    <img id="card-img" alt="存档卡" draggable="false">
+    <div class="panel-hint">卡里已经写入这份存档。长按图片存到相册，导入时选这张图就能接着玩。</div>
+    <button class="panel-btn" data-tool="save-card">保存到相册</button>
+  </div>
+</div>
+<div id="set-sheet" class="modal" hidden>
+  <div class="panel">
+    <div class="panel-h">设置<em class="panel-x" data-tool="close-set">×</em></div>
+    <button class="panel-btn" data-tool="shot">整机截图保存到相册</button>
+    <div class="quick-row">
+      <button class="quick-btn fullscreen" data-tool="fullscreen-mode">设置全屏</button>
+      <button class="quick-btn cheats" data-tool="open-cheats">通关攻略 &gt;</button>
+    </div>
+    <div class="panel-lbl">方向操控</div>
+    <div class="seg seg-2" id="pad-seg">
+      <button data-pad="dpad" class="is-on">十字键</button>
+      <button data-pad="stick">摇杆</button>
+    </div>
+    <div class="panel-lbl">画面滤镜</div>
+    <div class="seg" id="filter-seg">
+      <button data-filter="raw" class="is-on">原始</button>
+      <button data-filter="lcd">液晶</button>
+      <button data-filter="retro">怀旧</button>
+      <button data-filter="sharp">平滑</button>
+    </div>
+    <div class="panel-lbl">录屏范围</div>
+    <div class="seg seg-2" id="rec-seg">
+      <button data-recmode="game" class="is-on">仅游戏屏幕</button>
+      <button data-recmode="full">整机全屏</button>
+    </div>
+    <div class="row">
+      <span>按键震动</span>
+      <button class="switch" data-tool="vibrate" id="sw-vibrate"><i></i></button>
+    </div>
+    <div class="row">
+      <span>游戏声音</span>
+      <button class="switch" data-tool="sound" id="sw-sound"><i></i></button>
+    </div>
+    <button class="panel-btn" data-tool="reset">复位游戏</button>
+  </div>
+</div>
+<div id="cheats-sheet" class="modal" hidden>
+  <div class="panel">
+    <div class="panel-h">通关攻略<em class="panel-x" data-tool="close-cheats">×</em></div>
+    <div class="cheats-follow-card">
+      <div class="f-title">关注作者解锁全部攻略</div>
+      <div class="f-tip">关注「Alex 游戏百宝箱」后，即可自由勾选开启下列原版道具攻略。</div>
+      <button class="cheats-follow-btn" data-tool="follow-author" id="btn-follow-author">关注作者免费开启</button>
+    </div>
+    <div class="cheats-list" id="cheats-list"></div>
+    <div class="cheats-footnote">提示：选项默认全部关闭，可随时取消恢复原版难度。</div>
+  </div>
+</div>
+<div id="fullscreen-overlay" class="is-hidden" hidden>
+  <div class="fs-top-pills">
+    <button id="btn-toggle-fspad" type="button" class="fs-pill">隐藏按键</button>
+    <button id="btn-exit-fullscreen" type="button" class="fs-pill">
+      <span class="fs-pill-ico">&#8634;</span> 退出全屏
+    </button>
+  </div>
+</div>
+<div id="lab-toast"></div>
+</div>
+<script src="handheld/lzstring.js"></script>
+<script src="assets/config.js"></script>
+<script src="assets/sfc.min.js"></script>
+<script src="assets/rom.js"></script>
+<script src="assets/core.js"></script>
+<script src="handheld/flags.js"></script>
+<script src="handheld/model.js"></script>
+<script src="handheld/paint.js"></script>
+<script src="xhs-bridge.js"></script>
+<script src="handheld/lab.js"></script>
 </body>
 </html>

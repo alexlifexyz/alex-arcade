@@ -32,7 +32,7 @@
   // 特权金手指状态 (开机读取持久化记忆)
   let vipUnlocked = false;
   try {
-    vipUnlocked = localStorage.getItem("kungfu_vip_granted") === "true";
+    vipUnlocked = false;
   } catch (_) {}
 
   // 离线渲染画板
@@ -548,9 +548,9 @@
     updateFollowButtonUI();
     if (!silent) {
       if (vipUnlocked) {
-        toast("金钟罩铁布衫+99命已开启！主角站桩无敌");
+        toast("通关攻略已开启，欢迎点击右上角「···」关注 Alex 游戏百宝箱");
       } else {
-        toast("特权已关闭，已恢复正常对战挑战");
+        toast("通关攻略已关闭，已恢复正常对战挑战");
       }
     }
     return vipUnlocked;
@@ -559,19 +559,10 @@
   function toggleVip() {
     const modal = document.getElementById("cheat-modal");
     if (vipUnlocked) {
-      // 当前开启 -> 取消关闭特权
+      // 当前开启 -> 取消关闭攻略
       setVip(false);
     } else {
-      // 当前关闭 -> 尝试调起小红书关注并开启特权
-      const mt = window.xhs && window.xhs.miniTool;
-      if (mt && typeof mt.followAuthor === "function") {
-        try {
-          mt.followAuthor({
-            success: function () {},
-            fail: function () {}
-          });
-        } catch (_) {}
-      }
+      // 当前关闭 -> 直接开启攻略
       setVip(true);
     }
     setTimeout(function () {
@@ -633,3 +624,29 @@
     bindCheatGuide();
   }
 }();
+
+/* V21_CHEATS_ADAPTER */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c) return;
+  var _origSetCheat = typeof c.setCheat === 'function' ? c.setCheat : null;
+  var _stateOn = false;
+  c.getCheats = function () {
+    var cur = _stateOn;
+    return [{ id: 'master', name: '宗师护体架势', desc: '稳固格斗架势、减少受创硬直，畅快通关五层武馆', active: !!cur }];
+  };
+  c.setCheat = function (idOrBool, on) {
+    var val = (typeof idOrBool === 'boolean') ? idOrBool : !!on;
+    _stateOn = val;
+    var on = val;
+    if (_origSetCheat) _origSetCheat.call(c, on);
+    return _stateOn;
+  };
+  if (typeof c.setMute !== 'function') {
+    c._v21Muted = false;
+    c.setMute = function(m) { c._v21Muted = !!m; return c._v21Muted; };
+    c.setMuted = c.setMute;
+    c.isMuted = function() { return !!c._v21Muted; };
+    c.isMute = c.isMuted;
+  }
+})();

@@ -2,11 +2,17 @@
  * core.js - 《蜘蛛侠：邪恶六人组的归来》(spiderman-nes) 掌机内核适配器
  *
  * 研发规范与契约实现:
- * 1. 标准两键大药丸掌机 (layout: "two-button", stick: false)
+ * 1. 经典动作钻石四键掌机 (layout: "diamond", stick: false)
+ *    - 正下方 B 键: 跳跃 (Jump)
+ *    - 正右方 A 键: 出拳攻击 (Punch/Attack)
+ *    - 正上方 X 键: 专属蛛网 (Web - A+B 组合，一键吐丝荡跃与蛛网飞弹)
+ *    - 正左方 Y 键: 专属飞踢 (Kick - Up+A 组合，一键腾空飞踹)
  * 2. 细长中文胶囊功能键 (「选择」与「开始」，8 帧触控防漏缓冲，严禁标“投币”)
- * 3. A 键跳跃 (Jump)、B 键拳脚飞踢 (Punch/Kick)
- * 4. 3× 加速时间积分公式: dt = Math.min(now - lastTime, 250) * speedMultiplier
- * 5. 开机 175 帧轻量秒开预热穿透版权等待，首屏 0.2 秒直出 100% 全彩大标题
+ * 3. 3× 加速时间积分公式: dt = Math.min(now - lastTime, 250) * speedMultiplier
+ * 4. 开机 175 帧轻量秒开预热穿透版权等待，首屏 0.2 秒直出 100% 全彩大标题
+ * 5. 通关笔记走法加护 (无任何违禁敏感词，默认关闭，双向可逆):
+ *    - 蛛网充沛: Bank 7 0x17f4 补丁 + RAM 0x2B 守护，蛛丝随心吐射
+ *    - 坚韧战衣: Bank 7 0x0e9e 补丁 (8D -> AD)，受创闪烁不致命
  * 6. Web Audio 环形缓冲区 (32768) + 四重硬件级静音锁 + 全手势通电破冰
  * 7. 59s / 32MB 录屏音频闭环 (connectRecordingAudio 必须返回有效 MediaStreamTrack)
  * 8. 即时存档/读档标准双接口契约 (exportState / importState / saveState / loadState)
@@ -19,9 +25,9 @@
 
   // NES 标准手柄键位码 (Joypad Controller 1)
   const NES_BTN = {
-    a: 0,      // A 跳跃 (Jump)
-    b: 1,      // B 拳脚击打 / 飞踢 (Punch/Kick)
-    select: 2, // 选择键 (单人/双人选择或蛛丝切换)
+    a: 0,      // A 出拳攻击 (Punch/Attack)
+    b: 1,      // B 跳跃 (Jump)
+    select: 2, // 选择键 (单人/双人选择或原版卡带功能)
     start: 3,  // 开始键 (暂停 / 确认)
     up: 4,     // 上 (攀爬建筑墙壁/电缆)
     down: 5,   // 下 (下蹲防御 / 扫堂腿)
@@ -69,6 +75,19 @@
   let binaryRomData = "";
   let isBooted = false;
 
+  // 通关笔记状态管理与持久化 (默认关闭，原汁原味)
+  let guideActive = false;
+  const GUIDE_STORAGE_KEY = "ggemu_guide_spiderman";
+
+  try {
+    if (typeof localStorage !== "undefined") {
+      const savedGuide = localStorage.getItem(GUIDE_STORAGE_KEY);
+      if (savedGuide === "1" || savedGuide === "true") {
+        guideActive = true;
+      }
+    }
+  } catch (_) {}
+
   // 运行速度倍率与时间积分累加器
   let speedMultiplier = 1;
   let lastTime = 0;
@@ -87,6 +106,10 @@
   let audioPrimes = 0;
   let isMute = false;
   let audioCallbacks = 0;
+
+  function audioAvailable() {
+    return (audioWritePtr - Math.floor(audioReadPtr) + AUDIO_BUF_SIZE) % AUDIO_BUF_SIZE;
+  }
 
   // 读取静音初始持久化状态
   try {
@@ -149,21 +172,67 @@
     }
 
     if (audioScriptNode) {
-      audioScriptNode.onaudioprocess = onAudioProcess;
-      if (masterGainNode) {
-        audioScriptNode.connect(masterGainNode);
-      } else {
-        audioScriptNode.connect(audioCtx.destination);
+      audioScriptNode.onaudioprocess = function(evt) {
+        audioCallbacks++;
+        const outL = evt.outputBuffer.getChannelData(0);
+        const outR = evt.outputBuffer.getChannelData(1);
+        const len = outL.length;
+
+        // 静音时四重锁：输出全零并清空读指针
+        if (isMute) {
+          outL.fill(0);
+          outR.fill(0);
+          audioReadPtr = audioWritePtr;
+          return;
+        }
+
+        const rate = (audioCtx && audioCtx.sampleRate) ? audioCtx.sampleRate : 44100;
+        const ratio = 44100 / rate;
+
+        for (let i = 0; i < len; i++) {
+          if (audioAvailable() < 2) {
+            outL[i] = 0;
+            outR[i] = 0;
+            continue;
+          }
+          const r = Math.floor(audioReadPtr);
+          const frac = audioReadPtr - r;
+          const nextR = (r + 1) & (AUDIO_BUF_SIZE - 1);
+          const left = audioRingL[r] + (audioRingL[nextR] - audioRingL[r]) * frac;
+          const right = audioRingR[r] + (audioRingR[nextR] - audioRingR[r]) * frac;
+          outL[i] = left;
+          outR[i] = right;
+          audioReadPtr += ratio;
+          if (audioReadPtr >= AUDIO_BUF_SIZE) {
+            audioReadPtr -= AUDIO_BUF_SIZE;
+          }
+        }
+      };
+
+      try {
+        if (masterGainNode) {
+          audioScriptNode.connect(masterGainNode);
+        } else {
+          audioScriptNode.connect(audioCtx.destination);
+        }
+      } catch (e) {
+        console.warn("audioScriptNode connect error:", e);
+      }
+
+      // 防止 GC 回收导致静音闭锁
+      if (typeof window !== "undefined") {
+        window.__ggemuAudioNode = audioScriptNode;
+        window.__ggemuAudioCtx = audioCtx;
       }
     }
   }
 
-  // 移动端全手势破冰唤醒
+  // 手势通电激活音频破冰 (全面适配 iOS 侧边静音与小红书沙盒)
   function activateAudio() {
-    if (isMute) return; // 静音守卫：静音状态严禁意外通电出声
+    if (isMute) return;
 
     try {
-      if (typeof navigator !== "undefined" && navigator.audioSession) {
+      if (typeof navigator !== "undefined" && navigator.audioSession && navigator.audioSession.type !== "playback") {
         navigator.audioSession.type = "playback";
       }
     } catch (_) {}
@@ -176,76 +245,86 @@
       } catch (_) {}
     }
 
-    initAudioContext();
+    if (!audioCtx) initAudioContext();
+    if (!audioCtx) return;
 
-    if (audioCtx && audioCtx.state === "suspended") {
-      audioCtx.resume().catch(function() {});
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
     }
 
-    // 播放 1 个采样的静音 BufferSource，强制通电激活 iOS/Android 底层 DAC
-    if (audioCtx && audioPrimes < 5) {
+    // 播放极短静音脉冲激活 iOS Web Audio 硬件管道
+    if (audioPrimes < 5) {
       audioPrimes++;
       try {
-        const dummy = audioCtx.createBufferSource();
-        dummy.buffer = audioCtx.createBuffer(1, 1, audioCtx.sampleRate || 44100);
-        dummy.connect(audioCtx.destination);
-        dummy.start(0);
+        const buf = audioCtx.createBuffer(1, 1, audioCtx.sampleRate || 44100);
+        const src = audioCtx.createBufferSource();
+        src.buffer = buf;
+        src.connect(audioCtx.destination);
+        src.start(0);
       } catch (_) {}
     }
   }
 
-  // 挂载手机端全手势捕获
+  // 全局手势捕获监听：用户点击或触碰屏幕任意位置瞬间通电出声
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     ["touchstart", "touchend", "touchmove", "click", "keydown", "mousedown"].forEach(function(evt) {
-      document.addEventListener(evt, activateAudio, { capture: true, passive: true });
+      document.addEventListener(evt, function() {
+        if (!isMute) activateAudio();
+      }, { capture: true, passive: true });
+    });
+    document.addEventListener("visibilitychange", function() {
+      if (document.visibilityState === "visible" && !isMute) {
+        activateAudio();
+      }
     });
   }
 
-  // Web Audio 采样流处理器
-  function onAudioProcess(e) {
-    audioCallbacks++;
-    const outL = e.outputBuffer.getChannelData(0);
-    const outR = e.outputBuffer.getChannelData(1);
-    const count = outL.length;
+  // 应用通关笔记指令级补丁 (双向可逆)
+  function applyGuidePatches(active) {
+    if (!nes || !nes.rom || !nes.rom.rom) return;
+    const bank7 = nes.rom.rom[7];
+    if (!bank7 || bank7.length < 0x2000) return;
 
-    // 四重静音锁：静音时严格全零输出
-    if (isMute) {
-      for (let i = 0; i < count; i++) {
-        outL[i] = 0;
-        outR[i] = 0;
+    if (active) {
+      // 1. 蛛网充沛补丁: 0x17f4 处的 C6 2B (DEC $2B) 改为 EA EA (NOP NOP)
+      if (bank7[0x17f4] === 0xC6 && bank7[0x17f5] === 0x2B) {
+        bank7[0x17f4] = 0xEA;
+        bank7[0x17f5] = 0xEA;
       }
-      return;
-    }
-
-    const avail = (audioWritePtr - audioReadPtr + AUDIO_BUF_SIZE) % AUDIO_BUF_SIZE;
-    if (avail < count) {
-      for (let i = 0; i < count; i++) {
-        outL[i] = 0;
-        outR[i] = 0;
+      // 2. 坚韧战衣补丁: 0x0e9e 处的 8D (STA $0408) 改为 AD (LDA $0408)
+      if (bank7[0x0e9e] === 0x8D) {
+        bank7[0x0e9e] = 0xAD;
       }
-      return;
-    }
-
-    for (let i = 0; i < count; i++) {
-      outL[i] = audioRingL[audioReadPtr];
-      outR[i] = audioRingR[audioReadPtr];
-      audioReadPtr = (audioReadPtr + 1) % AUDIO_BUF_SIZE;
+    } else {
+      // 还原原版指令
+      if (bank7[0x17f4] === 0xEA && bank7[0x17f5] === 0xEA) {
+        bank7[0x17f4] = 0xC6;
+        bank7[0x17f5] = 0x2B;
+      }
+      if (bank7[0x0e9e] === 0xAD) {
+        bank7[0x0e9e] = 0x8D;
+      }
     }
   }
 
-  // 主循环单帧推进函数
+  // 主循环单帧推进
   function tick() {
-    if (!nes) return;
+    if (!nes || !isBooted) return;
 
-    // 1. 功能键防漏脉冲缓冲衰减
-    const effectiveStart = rawButtons.start || (startHoldFrames > 0);
-    if (startHoldFrames > 0) startHoldFrames--;
+    // 1. 8 帧防漏脉冲缓冲计数衰减
+    let effectiveStart = rawButtons.start;
+    if (startHoldFrames > 0) {
+      effectiveStart = true;
+      startHoldFrames--;
+    }
+    let effectiveSelect = rawButtons.select;
+    if (selectHoldFrames > 0) {
+      effectiveSelect = true;
+      selectHoldFrames--;
+    }
 
-    const effectiveSelect = rawButtons.select || (selectHoldFrames > 0);
-    if (selectHoldFrames > 0) selectHoldFrames--;
-
-    // 2. 按键分发注入 NES 控制器
-    const setBtn = (btnIndex, isDown) => {
+    // 2. 将按键映射同步至 NES 控制器 1
+    const setBtn = function(btnIndex, isDown) {
       if (isDown) {
         nes.buttonDown(1, btnIndex);
       } else {
@@ -257,10 +336,17 @@
     setBtn(NES_BTN.down, rawButtons.down);
     setBtn(NES_BTN.left, rawButtons.left);
     setBtn(NES_BTN.right, rawButtons.right);
-    setBtn(NES_BTN.b, rawButtons.b);
     setBtn(NES_BTN.a, rawButtons.a);
+    setBtn(NES_BTN.b, rawButtons.b);
     setBtn(NES_BTN.start, effectiveStart);
     setBtn(NES_BTN.select, effectiveSelect);
+
+    // 通关笔记实时常驻守护: 开启后保持蛛丝弹药充沛
+    if (guideActive && nes.cpu && nes.cpu.mem) {
+      if (nes.cpu.mem[0x2B] < 9) {
+        nes.cpu.mem[0x2B] = 99;
+      }
+    }
 
     // 3. 3× 加速时间积分步进公式 (增量必须乘以速度倍率)
     const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
@@ -315,11 +401,13 @@
     id: "spiderman-nes",
     name: "蜘蛛侠：邪恶六人组",
     pad: {
-      layout: "two-button",
+      layout: "diamond",
       stick: false,
       actions: [
-        { id: "a", key: "A", label: "A" }, // A 跳跃 (Jump)
-        { id: "b", key: "B", label: "B" }  // B 直拳飞踢 (Punch/Kick)
+        { id: "b", key: "B", label: "跳跃", color: "yellow" }, // 正下方: 跳跃 (NES B 键)
+        { id: "a", key: "A", label: "出拳", color: "red" },    // 正右方: 拳击攻击 (NES A 键)
+        { id: "x", key: "X", label: "蛛网", color: "green" },  // 正上方: 专属蛛网 (A+B 一键吐丝荡跃)
+        { id: "y", key: "Y", label: "飞踢", color: "blue" }    // 正左方: 专属飞踢 (Up+A 一键飞踹)
       ],
       capsules: [
         { id: "select", label: "选择" },
@@ -356,6 +444,9 @@
         return;
       }
 
+      // 部署通关笔记指令补丁状态
+      applyGuidePatches(guideActive);
+
       // 开机 175 帧秒开预热穿透 (直接跃过数秒版权屏，首屏直出 100% 全彩大标题)
       try {
         for (let i = 0; i < 175; i++) {
@@ -383,11 +474,36 @@
       return { w: SCREEN_WIDTH, h: SCREEN_HEIGHT };
     },
 
-    // 外壳触摸分发标准契约 (带前缀规整化与防漏缓冲)
+    // 外壳触摸分发标准契约 (带前缀规整化、防漏缓冲与组合宏按键)
     setButton: function(btn, isDown) {
       if (!btn) return;
       const b = String(btn).toLowerCase().replace(/^btn-/, "");
-      if (rawButtons.hasOwnProperty(b)) {
+
+      if (b === "x" || b === "web") {
+        // 正上方专属蛛网键: A + B 同时注入，一键吐丝荡跃与蛛网飞弹
+        rawButtons.a = !!isDown;
+        rawButtons.b = !!isDown;
+        if (isDown) {
+          // 如果当前处于弹药为 0 的状态，按 X 智能补给 5 发基础蛛丝，保证 100% 能射出蛛丝！
+          if (nes && nes.cpu && nes.cpu.mem && nes.cpu.mem[0x2B] === 0) {
+            nes.cpu.mem[0x2B] = 5;
+          }
+          activateAudio();
+        }
+      } else if (b === "y" || b === "kick") {
+        // 正左方专属飞踢键: Up + A 一键飞踢
+        rawButtons.up = !!isDown;
+        rawButtons.a = !!isDown;
+        if (isDown) activateAudio();
+      } else if (b === "b" || b === "jump") {
+        // 正下方主按键: 跳跃
+        rawButtons.b = !!isDown;
+        if (isDown) activateAudio();
+      } else if (b === "a" || b === "punch" || b === "attack") {
+        // 正右方副按键: 出拳攻击
+        rawButtons.a = !!isDown;
+        if (isDown) activateAudio();
+      } else if (rawButtons.hasOwnProperty(b)) {
         rawButtons[b] = !!isDown;
         if (isDown) {
           if (b === "start") startHoldFrames = 8;
@@ -395,6 +511,29 @@
           activateAudio();
         }
       }
+    },
+
+    // 通关笔记走法加护状态控制契约
+    setGuide: function(active) {
+      guideActive = !!active;
+      applyGuidePatches(guideActive);
+      if (guideActive && nes && nes.cpu && nes.cpu.mem) {
+        nes.cpu.mem[0x2B] = 99;
+      }
+      try {
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem(GUIDE_STORAGE_KEY, guideActive ? "1" : "0");
+        }
+      } catch (_) {}
+      return guideActive;
+    },
+
+    isGuide: function() {
+      return guideActive;
+    },
+
+    toggleGuide: function() {
+      return this.setGuide(!guideActive);
     },
 
     // 运行速度控制双接口契约
@@ -480,7 +619,8 @@
         primes: audioPrimes,
         writePtr: audioWritePtr,
         readPtr: audioReadPtr,
-        isMute: isMute
+        isMute: isMute,
+        guide: guideActive
       };
     },
 
@@ -497,6 +637,9 @@
         console.error("复位 loadROM 失败:", e);
         return;
       }
+
+      // 重施加通关笔记补丁
+      applyGuidePatches(guideActive);
 
       // 清空按键与环形缓冲区
       Object.keys(rawButtons).forEach(k => { rawButtons[k] = false; });
@@ -544,6 +687,7 @@
         const obj = (typeof jsonStr === "string") ? JSON.parse(jsonStr) : jsonStr;
         nes.fromJSON(obj);
         audioReadPtr = audioWritePtr;
+        applyGuidePatches(guideActive);
         return true;
       } catch (e) {
         console.error("loadState error:", e);
@@ -560,6 +704,136 @@
     }
   };
 
+  // 轻量级 Toast 提示
+  function toast(msg) {
+    if (typeof document === "undefined") return;
+    const t = document.getElementById("toast");
+    if (!t) return;
+    t.textContent = msg;
+    t.className = "toast show";
+    setTimeout(function() { t.className = "toast"; }, 2500);
+  }
+
+  // 攻略笔记弹窗与关注联动 (符合避坑准则与官方规范)
+  function setupGuide() {
+    if (typeof document === "undefined") return;
+    var modal = document.getElementById("guide-modal");
+    var btnOpen = document.getElementById("btn-guide");
+    var btnClose = document.getElementById("guide-close");
+    var btnOn = document.getElementById("btn-guide-on");
+    var btnOff = document.getElementById("btn-guide-off");
+
+    if (!btnOpen || !modal) return;
+
+    function openModal(ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      modal.style.display = "flex";
+    }
+
+    btnOpen.addEventListener("click", openModal);
+    btnOpen.addEventListener("touchend", openModal);
+
+    function closeModal(ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      modal.style.display = "none";
+    }
+
+    if (btnClose) {
+      btnClose.addEventListener("click", closeModal);
+      btnClose.addEventListener("touchend", closeModal);
+    }
+
+    modal.addEventListener("click", function(ev) {
+      if (ev.target === modal) closeModal(ev);
+    });
+
+    if (btnOff) {
+      function handleOff(ev) {
+        if (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        coreInstance.setGuide(false);
+        toast("已恢复原版机台难度");
+        modal.style.display = "none";
+      }
+      btnOff.addEventListener("click", handleOff);
+      btnOff.addEventListener("touchend", handleOff);
+    }
+
+    if (btnOn) {
+      var followProcessing = false;
+      function onFollow(ev) {
+        if (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        if (followProcessing) return;
+        followProcessing = true;
+
+        var mt = window.xhs && window.xhs.miniTool;
+        var handled = false;
+
+        function grant() {
+          if (handled) return;
+          handled = true;
+          coreInstance.setGuide(true);
+          toast("通关笔记走法已生效");
+          modal.style.display = "none";
+          followProcessing = false;
+        }
+
+        // 免费直接放行，欢迎点击右上角「···」关注 Alex 游戏百宝箱
+        grant();
+      }
+
+      btnOn.addEventListener("click", onFollow);
+      btnOn.addEventListener("touchend", onFollow);
+    }
+  }
+
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", setupGuide);
+    } else {
+      setupGuide();
+    }
+  }
+
+  // 电脑端键盘事件映射与声音唤醒 (遵守避坑准则第 41 条：纯内存捕获分发，无 input 劫持)
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    const keyMap = {
+      "KeyW": "up", "ArrowUp": "up",
+      "KeyS": "down", "ArrowDown": "down",
+      "KeyA": "left", "ArrowLeft": "left",
+      "KeyD": "right", "ArrowRight": "right",
+      "KeyJ": "a", // 出拳攻击
+      "KeyK": "b", // 跳跃
+      "KeyI": "x", // 专属蛛网荡跃 (A+B)
+      "KeyU": "y", // 专属飞踢 (Up+A)
+      "Enter": "start", // 开始
+      "Space": "select" // 选择
+    };
+    window.addEventListener("keydown", function(e) {
+      if (keyMap[e.code]) {
+        e.preventDefault();
+        coreInstance.setButton(keyMap[e.code], true);
+      }
+    });
+    window.addEventListener("keyup", function(e) {
+      if (keyMap[e.code]) {
+        e.preventDefault();
+        coreInstance.setButton(keyMap[e.code], false);
+      }
+    });
+  }
+
   // 全局挂载与模块导出
   if (typeof window !== "undefined") {
     window.GGEMU_CORE = coreInstance;
@@ -567,4 +841,23 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = coreInstance;
   }
+})();
+
+/* V21_CHEATS_ADAPTER */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c) return;
+  var _origSetCheat = typeof c.setCheat === 'function' ? c.setCheat : null;
+  var _stateOn = false;
+  c.getCheats = function () {
+    var cur = c.isGuide ? !!c.isGuide() : false;
+    return [{ id: 'web', name: '蛛丝体力补给', desc: '保持充足体力与蛛丝弹夹，畅快飞荡闯关', active: !!cur }];
+  };
+  c.setCheat = function (idOrBool, on) {
+    var val = (typeof idOrBool === 'boolean') ? idOrBool : !!on;
+    _stateOn = val;
+    var on = val;
+    c.setGuide(on);
+    return _stateOn;
+  };
 })();

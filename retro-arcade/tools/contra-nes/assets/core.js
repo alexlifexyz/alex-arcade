@@ -305,38 +305,60 @@
 
       turboTick++;
 
-      // 同步控制器按键状态给 NES
+      if (startHoldFramesP2 > 0) startHoldFramesP2--;
+      if (selectHoldFramesP2 > 0) selectHoldFramesP2--;
+      const effectiveStart = rawButtons.start || rawButtonsP2.start || (startHoldFramesP2 > 0);
+      const effectiveSelect = rawButtons.select || rawButtonsP2.select || (selectHoldFramesP2 > 0);
+      const effectiveStartP2 = rawButtonsP2.start || (startHoldFramesP2 > 0);
+      const effectiveSelectP2 = rawButtonsP2.select || (selectHoldFramesP2 > 0);
+
+      // 同步控制器按键状态给 NES (1P & 2P 双手柄独立)
       if (nes) {
-        const setBtn = (btnIndex, isDown) => {
+        const setBtn = (playerIndex, btnIndex, isDown) => {
           if (isDown) {
-            nes.buttonDown(1, btnIndex);
+            nes.buttonDown(playerIndex, btnIndex);
           } else {
-            nes.buttonUp(1, btnIndex);
+            nes.buttonUp(playerIndex, btnIndex);
           }
         };
 
-        // D-Pad
-        setBtn(NES_BTN.up, rawButtons.up);
-        setBtn(NES_BTN.down, rawButtons.down);
-        setBtn(NES_BTN.left, rawButtons.left);
-        setBtn(NES_BTN.right, rawButtons.right);
-
-        // Select & Start
-        setBtn(NES_BTN.select, rawButtons.select);
-        setBtn(NES_BTN.start, rawButtons.start);
+        // 1P 控制器同步
+        setBtn(1, NES_BTN.up, rawButtons.up);
+        setBtn(1, NES_BTN.down, rawButtons.down);
+        setBtn(1, NES_BTN.left, rawButtons.left);
+        setBtn(1, NES_BTN.right, rawButtons.right);
+        setBtn(1, NES_BTN.select, effectiveSelect);
+        setBtn(1, NES_BTN.start, effectiveStart);
 
         // A 与 Turbo A（高频自动跳跃）
         const isADown = rawButtons.a || (rawButtons.ta && (turboTick % 4 < 2));
-        setBtn(NES_BTN.a, isADown);
+        setBtn(1, NES_BTN.a, isADown);
 
         // B 与 Turbo B（高频自动秒速开火）
         const isBDown = rawButtons.b || (rawButtons.tb && (turboTick % 4 < 2));
-        setBtn(NES_BTN.b, isBDown);
+        setBtn(1, NES_BTN.b, isBDown);
+
+        // 2P 控制器同步
+        setBtn(2, NES_BTN.up, rawButtonsP2.up);
+        setBtn(2, NES_BTN.down, rawButtonsP2.down);
+        setBtn(2, NES_BTN.left, rawButtonsP2.left);
+        setBtn(2, NES_BTN.right, rawButtonsP2.right);
+        setBtn(2, NES_BTN.select, effectiveSelectP2);
+        setBtn(2, NES_BTN.start, effectiveStartP2);
+
+        const isADownP2 = rawButtonsP2.a || ((rawButtonsP2.ta || rawButtonsP2.y) && (turboTick % 4 < 2));
+        setBtn(2, NES_BTN.a, isADownP2);
+
+        const isBDownP2 = rawButtonsP2.b || ((rawButtonsP2.tb || rawButtonsP2.x) && (turboTick % 4 < 2));
+        setBtn(2, NES_BTN.b, isBDownP2);
 
         // 100 条生命特权守护 (当进入关卡或死亡复活时，自动维持 99 剩余生命，即总共 100 命)
         if (infiniteLivesEnabled && nes.cpu && nes.cpu.mem) {
           if (nes.cpu.mem[0x0032] < 90) {
             nes.cpu.mem[0x0032] = 99;
+          }
+          if (nes.cpu.mem[0x0033] < 90) {
+            nes.cpu.mem[0x0033] = 99;
           }
         }
       }
@@ -405,6 +427,32 @@
 
     setSpeed: function(speed) {
       speedMultiplier = Math.max(1, speed || 1);
+    },
+
+    reset: function() {
+      Object.keys(rawButtons).forEach(k => rawButtons[k] = false);
+      Object.keys(rawButtonsP2).forEach(k => rawButtonsP2[k] = false);
+      startHoldFramesP2 = 0;
+      selectHoldFramesP2 = 0;
+      const rom = (typeof window !== "undefined" && window.ROM_DATA) ? window.ROM_DATA : null;
+      this.boot(rom);
+    },
+
+    setPlayerMode: function(m) {
+      const mode = Number(m) === 2 ? 2 : 1;
+      if (nes && nes.cpu && nes.cpu.mem) {
+        try {
+          if (nes.cpu.mem[0x001E] === 0) {
+            nes.cpu.mem[0x001F] = (mode === 2 ? 1 : 0);
+          } else if (mode === 2) {
+            this.reset();
+            if (nes.cpu && nes.cpu.mem) {
+              nes.cpu.mem[0x001F] = 1;
+            }
+          }
+        } catch(_) {}
+      }
+      return mode;
     },
 
     exportState: function() {
@@ -492,4 +540,16 @@
       infiniteLives: infiniteLivesEnabled
     })
   };
+})();
+/* V21_MUTE_SHIM */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c) return;
+  if (typeof c.setMute !== 'function') {
+    c._v21Muted = false;
+    c.setMute = function (m) { c._v21Muted = !!m; return c._v21Muted; };
+    c.setMuted = c.setMute;
+    c.isMuted = function () { return !!c._v21Muted; };
+    c.isMute = c.isMuted;
+  }
 })();

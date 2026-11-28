@@ -22,6 +22,9 @@
   let spMacroTick = -1;
   let startHoldFrames = 0;
   let selectHoldFrames = 0;
+  let aHoldFrames = 0;
+  let bHoldFrames = 0;
+  let jumpHoldFrames = 0;
 
   // 虚拟按键状态跟踪
   const rawButtons = {
@@ -345,6 +348,9 @@
         Object.keys(rawButtonsP2).forEach(k => rawButtonsP2[k] = false);
         startHoldFrames = 0;
         selectHoldFrames = 0;
+        aHoldFrames = 0;
+        bHoldFrames = 0;
+        jumpHoldFrames = 0;
         startHoldFramesP2 = 0;
         selectHoldFramesP2 = 0;
         spMacroTick = -1;
@@ -437,6 +443,13 @@
       const effectiveSelectP2 = rawButtonsP2.select || (selectHoldFramesP2 > 0);
       if (selectHoldFramesP2 > 0) selectHoldFramesP2--;
 
+      const effectiveA = rawButtons.a || (aHoldFrames > 0);
+      if (aHoldFrames > 0) aHoldFrames--;
+      const effectiveB = rawButtons.b || (bHoldFrames > 0);
+      if (bHoldFrames > 0) bHoldFrames--;
+      const effectiveJump = rawButtons.jump || (jumpHoldFrames > 0);
+      if (jumpHoldFrames > 0) jumpHoldFrames--;
+
       // 同步控制器按键状态至 JSNES (1P & 2P 双人手柄完全独立)
       const setBtn = (playerIndex, btnIndex, isDown) => {
         if (isDown) {
@@ -453,9 +466,9 @@
       setBtn(1, NES_BTN.right, rawButtons.right);
       setBtn(1, NES_BTN.select, effectiveSelect);
       setBtn(1, NES_BTN.start, effectiveStart);
-      const isADown = rawButtons.a || rawButtons.jump || macroPressA;
+      const isADown = effectiveA || effectiveJump || macroPressA;
       setBtn(1, NES_BTN.a, isADown);
-      const isBDown = rawButtons.b || rawButtons.jump || macroPressB;
+      const isBDown = effectiveB || effectiveJump || macroPressB;
       setBtn(1, NES_BTN.b, isBDown);
 
       // 2P 控制器同步
@@ -489,13 +502,25 @@
       const p = (player === 2 || String(name).startsWith("p2_")) ? 2 : 1;
       const b = String(name).toLowerCase().replace(/^btn-/, "").replace(/^p[12]_/, "");
       const target = (p === 2) ? rawButtonsP2 : rawButtons;
-      if (target.hasOwnProperty(b)) {
-        target[b] = !!isDown;
-        if (b === "start" && isDown) {
+      const down = !!isDown;
+      if (b === "a" || b === "punch") {
+        target.a = down;
+        if (down && p === 1) aHoldFrames = 4;
+      } else if (b === "y" || b === "kick") {
+        target.b = down;
+        if (down && p === 1) bHoldFrames = 4;
+      } else if (b === "b" || b === "jump" || b === "l") {
+        target.jump = down;
+        if (down && p === 1) jumpHoldFrames = 6;
+      } else if (b === "x" || b === "sp" || b === "r") {
+        target.sp = down;
+      } else if (target.hasOwnProperty(b)) {
+        target[b] = down;
+        if (b === "start" && down) {
           if (p === 2) startHoldFramesP2 = 8;
           else startHoldFrames = 8;
         }
-        if (b === "select" && isDown) {
+        if (b === "select" && down) {
           if (p === 2) selectHoldFramesP2 = 8;
           else selectHoldFrames = 8;
         }

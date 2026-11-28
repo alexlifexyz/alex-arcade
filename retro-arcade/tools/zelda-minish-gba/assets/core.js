@@ -11,7 +11,9 @@
   var animFrameId = null;
   var recAudioDest = null;
   var hostCallbacks = null;
-  var holdLeft = { start: 0, select: 0 };
+  var holdLeft = { start: 0, select: 0, r: 0 };
+  var rawKeyHeld = { r: false };
+  var guideNotesActive = false;
   var romCache = null;
 
   var padConfig = {
@@ -32,8 +34,8 @@
       { id: 'btn-y', key: 'Y', label: '地图', sub: 'L', color: 'blue' }
     ],
     shoulders: [
-      { id: 'btn-l', label: 'L' },
-      { id: 'btn-r', label: 'R' }
+      { id: 'btn-l', label: 'L 提示' },
+      { id: 'btn-r', label: 'R 翻滚' }
     ],
     capsules: [
       { id: 'btn-select', label: '选择' },
@@ -81,6 +83,35 @@
     pressKey(gba.keypad.A, false);
     for (i = 0; i < 30; i++) gba.step();
     gba.keypad.currentDown = 0x03FF;
+  }
+
+  function showToast(msg) {
+    try {
+      if (typeof window !== 'undefined' && typeof window.GGEMU_TOAST === 'function') {
+        window.GGEMU_TOAST(msg);
+        return;
+      }
+      if (typeof document !== 'undefined') {
+        var toastEl = document.getElementById('toast');
+        if (toastEl) {
+          toastEl.textContent = msg;
+          toastEl.classList.add('show');
+          setTimeout(function() {
+            toastEl.classList.remove('show');
+          }, 2500);
+        }
+      }
+    } catch (_) {}
+  }
+
+  function applyGuideNotesInTick() {
+    if (!gba || !gba.mmu || !guideNotesActive) return;
+    try {
+      // 1. 全剑术加护 (包含翻滚斩、回旋斩、大回旋斩、突进斩等八大剑技)
+      gba.mmu.store16(0x0300402C, 0xFFFF);
+      // 2. 全虎卷卷轴加护
+      gba.mmu.store16(0x02002B44, 0xFFFF);
+    } catch (_) {}
   }
 
   var audioPrimes = 0;
@@ -142,19 +173,10 @@
 
     boot: function(romData, host) {
       hostCallbacks = host || {};
-      if (!canvas && typeof document !== 'undefined') {
-        canvas = document.getElementById('screen');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.id = 'screen';
-          canvas.width = 240;
-          canvas.height = 160;
-          canvas.style.display = 'none';
-          if (document.body) document.body.appendChild(canvas);
-        } else {
-          canvas.width = 240;
-          canvas.height = 160;
-        }
+      if (!canvas && typeof document !== 'undefined' && document.createElement) {
+        canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 160;
       }
       if (!gba) {
         gba = new window.GameBoyAdvance();
@@ -186,6 +208,7 @@
       }
       try { pulseBoot(); } catch (errStep) { console.warn('开机预热轻微异常:', errStep); }
       if (gba.audio) gba.audio.writeEnable(1);
+      setupGuideModal();
       if (hostCallbacks && typeof hostCallbacks.onReady === 'function') hostCallbacks.onReady();
     },
 
@@ -211,6 +234,9 @@
         if (raw) gba.setRom(raw);
         holdLeft.start = 0;
         holdLeft.select = 0;
+        holdLeft.r = 0;
+        rawKeyHeld.r = false;
+        guideNotesActive = false;
         pulseBoot();
       } catch (e) {
         console.warn('reset warning:', e);
@@ -229,6 +255,13 @@
         pressKey(gba.keypad.SELECT, true);
         if (holdLeft.select === 0) pressKey(gba.keypad.SELECT, false);
       }
+      if (holdLeft.r > 0) {
+        holdLeft.r--;
+        pressKey(gba.keypad.R, true);
+        if (holdLeft.r === 0 && !rawKeyHeld.r) pressKey(gba.keypad.R, false);
+      }
+      applyGuideNotesInTick();
+
       var steps = speedMultiplier || 1;
       for (var s = 0; s < steps; s++) gba.step();
     },
@@ -240,6 +273,12 @@
         if (pressed) holdLeft[norm] = 8;
         var keyIndex = mapButtonToGbaKey(btnId);
         pressKey(keyIndex, !!pressed);
+        return;
+      }
+      if (norm === 'r' || norm === 'x') {
+        rawKeyHeld.r = !!pressed;
+        if (pressed) holdLeft.r = 8;
+        pressKey(gba.keypad.R, !!pressed || holdLeft.r > 0);
         return;
       }
       var key = mapButtonToGbaKey(btnId);
@@ -346,12 +385,138 @@
       if (animFrameId) cancelAnimationFrame(animFrameId);
       animFrameId = null;
       gba = null;
+    },
+
+    // 冒险笔记全剑术走法接口 (双向可开可关)
+    setGuideNotes: function(active) {
+      guideNotesActive = !!active;
+      showToast(guideNotesActive ? "已切换为笔记走法（解锁翻滚斩与全剑技加护）" : "已恢复原版机台难度");
+    },
+
+    isGuideNotesActive: function() {
+      return guideNotesActive;
+    },
+
+    toggleGuideNotes: function() {
+      this.setGuideNotes(!guideNotesActive);
+      return guideNotesActive;
     }
   };
+
+  // 绑定通关笔记攻略弹窗与关注联动
+  function setupGuideModal() {
+    if (typeof document === 'undefined') return;
+
+    var modal = document.getElementById('guide-modal');
+    var btnOpen = document.getElementById('btn-guide');
+    var btnClose = document.getElementById('guide-close');
+    var btnOn = document.getElementById('btn-guide-on');
+    var btnOff = document.getElementById('btn-guide-off');
+
+    if (!btnOpen || !modal) return;
+
+    function openModal(ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      activateAudio();
+      modal.style.display = 'flex';
+    }
+
+    btnOpen.addEventListener('click', openModal);
+    btnOpen.addEventListener('touchend', openModal);
+
+    function closeModal(ev) {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      modal.style.display = 'none';
+    }
+
+    if (btnClose) {
+      btnClose.addEventListener('click', closeModal);
+      btnClose.addEventListener('touchend', closeModal);
+    }
+
+    modal.addEventListener('click', function(ev) {
+      if (ev.target === modal) closeModal(ev);
+    });
+
+    if (btnOff) {
+      function handleOff(ev) {
+        if (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        coreInstance.setGuideNotes(false);
+        modal.style.display = 'none';
+      }
+      btnOff.addEventListener('click', handleOff);
+      btnOff.addEventListener('touchend', handleOff);
+    }
+
+    if (btnOn) {
+      var followProcessing = false;
+      function onFollow(ev) {
+        if (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        if (followProcessing) return;
+        followProcessing = true;
+
+        var mt = window.xhs && window.xhs.miniTool;
+        var handled = false;
+
+        function grant() {
+          if (handled) return;
+          handled = true;
+          coreInstance.setGuideNotes(true);
+          modal.style.display = 'none';
+          followProcessing = false;
+        }
+
+        // 免费直接放行，欢迎点击右上角「···」关注 Alex 游戏百宝箱
+        grant();
+      }
+
+      btnOn.addEventListener('click', onFollow);
+      btnOn.addEventListener('touchend', onFollow);
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', setupGuideModal);
+    } else {
+      setupGuideModal();
+    }
+  }
 
   if (typeof window !== 'undefined') {
     window.GGEMU_CORE = coreInstance;
     window.GBA_CORE = coreInstance;
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = coreInstance;
+})();
+
+/* V21_CHEATS_ADAPTER */
+(function () {
+  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
+  if (!c) return;
+  var _origSetCheat = typeof c.setCheat === 'function' ? c.setCheat : null;
+  var _stateOn = false;
+  c.getCheats = function () {
+    var cur = c.isGuideNotes ? !!c.isGuideNotes() : false;
+    return [{ id: 'picori', name: '皮克尔剑技手记', desc: '解锁翻滚斩与全部虎卷剑术加护', active: !!cur }];
+  };
+  c.setCheat = function (idOrBool, on) {
+    var val = (typeof idOrBool === 'boolean') ? idOrBool : !!on;
+    _stateOn = val;
+    var on = val;
+    c.setGuideNotes(on);
+    return _stateOn;
+  };
 })();
