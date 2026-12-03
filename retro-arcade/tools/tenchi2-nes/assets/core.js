@@ -166,7 +166,7 @@
 
     initAudioContext();
 
-    if (audioCtx && audioCtx.state === "suspended") {
+    if (audioCtx && audioCtx.state && audioCtx.state !== "running") {
       audioCtx.resume().catch(function() {});
     }
 
@@ -301,27 +301,149 @@
   // 挂载 Mapper 198 ($5000-$5FFF 独立 EXRAM 读写 + bank >= 0x50 高位映射)
   function setupMapperHook(nesInstance) {
     if (!nesInstance || !nesInstance.mmap) return;
+    if (!nesInstance._tenchiExram) {
+      nesInstance._tenchiExram = new Uint8Array(4096);
+    }
     const mmap = nesInstance.mmap;
-    const exram = new Uint8Array(4096);
+    if (mmap._tenchiHooked) return;
+    mmap._tenchiHooked = true;
     const origLoad = mmap.load.bind(mmap);
     const origWrite = mmap.write.bind(mmap);
     mmap.load = function(t) {
       t &= 65535;
       if (t >= 0x5000 && t < 0x6000) {
-        return exram[t - 0x5000];
+        return nesInstance._tenchiExram[t - 0x5000];
       }
       return origLoad(t);
     };
     mmap.write = function(t, e) {
       t &= 65535;
       if (t >= 0x5000 && t < 0x6000) {
-        exram[t - 0x5000] = e;
+        nesInstance._tenchiExram[t - 0x5000] = e;
         return;
       }
       if ((t & 0xE001) === 0x8001 && (this.command === 6 || this.command === 7) && e >= 0x50) {
         e &= 0x4F;
       }
       return origWrite(t, e);
+    };
+  }
+
+  // 保护 CHR-RAM ($0000-$1FFF) 写入/步进不被渲染期扫描线状态覆写（修复中文汉字变假名乱码）
+  function setupPpuChrHook(nesInstance) {
+    if (!nesInstance || !nesInstance.ppu) return;
+    const ppu = nesInstance.ppu;
+    if (!ppu._tenchiChrState) {
+      ppu._tenchiChrState = { ptr: -1, active: false };
+    }
+    if (ppu._tenchiChrHooked) return;
+    ppu._tenchiChrHooked = true;
+
+    const origWriteVramAddr = ppu.writeVRAMAddress.bind(ppu);
+    const origVramWrite = ppu.vramWrite.bind(ppu);
+    const origVramLoad = ppu.vramLoad.bind(ppu);
+    const origUpdateCtrl1 = ppu.updateControlReg1.bind(ppu);
+    const origUpdateCtrl2 = ppu.updateControlReg2.bind(ppu);
+
+    // 战斗态 ($1A!=0) 当上屏同时写 BG=0($0000)、SP=1($1000) 时，修正精灵图块表为 $0000，避免武将头像取到汉字区
+    ppu.updateControlReg1 = function(val) {
+      origUpdateCtrl1(val);
+      if (nesInstance.cpu && nesInstance.cpu.mem && nesInstance.cpu.mem[0x1a] !== 0 && (val & 0x18) === 0x08) {
+        this.f_spPatternTable = 0;
+      }
+    };
+
+    // 若关闭渲染写入显存后在可见扫描线重开渲染，强制同步 t->v，防止残留 $2006 地址引起画面滚动跳变
+    ppu.updateControlReg2 = function(val) {
+      const wasOff = (this.f_bgVisibility === 0 && this.f_spVisibility === 0);
+      origUpdateCtrl2(val);
+      if (wasOff && (val & 0x18) !== 0 && this.scanline >= 20 && this.scanline < 240) {
+        this.cntFV = this.regFV;
+        this.cntV = this.regV;
+        this.cntH = this.regH;
+        this.cntVT = this.regVT;
+        this.cntHT = this.regHT;
+        this.cntsToAddress();
+      }
+    };
+
+    ppu.writeVRAMAddress = function(val) {
+      const st = this._tenchiChrState;
+      if (this.firstWrite) {
+        const hi = val & 0x3F;
+        if (hi < 0x20) {
+          st.ptr = hi << 8;
+          st.active = true;
+        } else {
+          st.ptr = -1;
+          st.active = false;
+        }
+      } else if (st.active) {
+        st.ptr = (st.ptr & 0x3F00) | (val & 0xFF);
+      }
+      return origWriteVramAddr(val);
+    };
+
+    ppu.vramWrite = function(val) {
+      const st = this._tenchiChrState;
+      if (st.active && st.ptr >= 0 && st.ptr < 0x2000) {
+        if (this.nes && this.nes.mmap) {
+          if (this.nes.mmap.canWriteChr(st.ptr)) {
+            this.writeMem(st.ptr, val);
+          }
+          this.nes.mmap.latchAccess(st.ptr);
+        }
+        st.ptr = (st.ptr + (this.f_addrInc === 1 ? 32 : 1)) & 0x3FFF;
+        if (st.ptr >= 0x2000) st.active = false;
+        return;
+      }
+      return origVramWrite(val);
+    };
+
+    ppu.vramLoad = function() {
+      const st = this._tenchiChrState;
+      if (st.active && st.ptr >= 0 && st.ptr < 0x2000) {
+        const ret = this.vramBufferedReadValue;
+        this.vramBufferedReadValue = this.vramMem[st.ptr];
+        if (this.nes && this.nes.mmap) {
+          this.nes.mmap.latchAccess(st.ptr);
+        }
+        st.ptr = (st.ptr + (this.f_addrInc === 1 ? 32 : 1)) & 0x3FFF;
+        if (st.ptr >= 0x2000) st.active = false;
+
+        // 加速 1994 中文版 EXRAM ($53BD) 批量字模 DMA，避免 12~16 字集中刷新溢出 VBlank 导致屏闪与偶发乱码
+        const cpu = this.nes && this.nes.cpu;
+        const exram = this.nes && this.nes._tenchiExram;
+        if (cpu && exram && cpu.REG_PC === 0x5402 && cpu.REG_Y === 1 && exram[0x4ff] > 1 && this.f_addrInc === 0 && st.active) {
+          let rem = exram[0x4ff] - 1;
+          let ptr = st.ptr;
+          let srcX = cpu.REG_X & 0xFF;
+          let srcHi = exram[0x3f6] & 0xFF;
+          if (srcX === 0) srcHi++;
+          if (srcHi >= 0x55 && srcHi < 0x60 && ptr >= 0 && ptr + rem * 16 <= 0x2000) {
+            while (rem > 0) {
+              const pageOff = (srcHi - 0x50) << 8;
+              for (let j = 0; j < 8; j++) {
+                const byteVal = exram[pageOff + ((srcX + j) & 0xFF)];
+                if (this.nes.mmap && this.nes.mmap.canWriteChr(ptr)) {
+                  this.writeMem(ptr, byteVal);
+                }
+                ptr = (ptr + 1) & 0x3FFF;
+              }
+              ptr = (ptr + 8) & 0x3FFF;
+              srcX = (srcX + 8) & 0xFF;
+              if (srcX === 0) srcHi++;
+              rem--;
+            }
+            st.ptr = ptr;
+            if (st.ptr >= 0x2000) st.active = false;
+            cpu.REG_X = 1;
+            exram[0x4ff] = 1;
+          }
+        }
+        return ret;
+      }
+      return origVramLoad();
     };
   }
 
@@ -394,8 +516,9 @@
         return;
       }
 
-      // 挂载 $5000-$5FFF WRAM 支持
+      // 挂载 $5000-$5FFF WRAM 支持与 PPU CHR-RAM 字库会话保护
       setupMapperHook(nes);
+      setupPpuChrHook(nes);
 
       // 开机脉冲秒开预热 (首屏直出 100% 全彩诸葛孔明传大标题)
       runStartupPulse(nes);
@@ -486,6 +609,7 @@
       }
 
       setupMapperHook(nes);
+      setupPpuChrHook(nes);
 
       Object.keys(rawButtons).forEach(k => { rawButtons[k] = false; });
       startHoldFrames = 0;
@@ -559,6 +683,14 @@
       return isMute;
     },
 
+    isMute: function() {
+      return isMute;
+    },
+
+    toggleMute: function() {
+      return this.setMute(!isMute);
+    },
+
     activateAudio: function() {
       activateAudio();
     },
@@ -592,7 +724,17 @@
     exportState: function() {
       if (!nes) return null;
       try {
-        const rawJson = JSON.stringify(nes.toJSON());
+        const stateObj = nes.toJSON();
+        if (nes._tenchiExram) {
+          stateObj._tenchiExram = Array.from(nes._tenchiExram);
+        }
+        if (nes.ppu && nes.ppu._tenchiChrState) {
+          stateObj._tenchiChr = {
+            ptr: nes.ppu._tenchiChrState.ptr,
+            active: !!nes.ppu._tenchiChrState.active
+          };
+        }
+        const rawJson = JSON.stringify(stateObj);
         if (typeof window !== "undefined" && window.LZString && typeof window.LZString.compressToBase64 === "function") {
           return window.LZString.compressToBase64(rawJson);
         }
@@ -614,6 +756,27 @@
         const stateObj = JSON.parse(jsonStr);
         nes.fromJSON(stateObj);
         setupMapperHook(nes);
+        setupPpuChrHook(nes);
+        if (Array.isArray(stateObj._tenchiExram) && nes._tenchiExram) {
+          const len = Math.min(stateObj._tenchiExram.length, nes._tenchiExram.length);
+          for (let i = 0; i < len; i++) {
+            nes._tenchiExram[i] = stateObj._tenchiExram[i] & 255;
+          }
+        }
+        if (stateObj._tenchiChr && nes.ppu && nes.ppu._tenchiChrState) {
+          nes.ppu._tenchiChrState.ptr = Number(stateObj._tenchiChr.ptr) || -1;
+          nes.ppu._tenchiChrState.active = !!stateObj._tenchiChr.active;
+        }
+        Object.keys(rawButtons).forEach(k => { rawButtons[k] = false; });
+        startHoldFrames = 0;
+        selectHoldFrames = 0;
+        accumulator = 0;
+        lastTime = 0;
+        audioWritePtr = 0;
+        audioReadPtr = 0;
+        audioRingL.fill(0);
+        audioRingR.fill(0);
+        activateAudio();
         return true;
       } catch (e) {
         console.error("importState failed:", e);

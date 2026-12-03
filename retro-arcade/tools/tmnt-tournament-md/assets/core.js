@@ -66,6 +66,12 @@
     l: false, r: false, start: false, select: false, mode: false
   };
   var holdBuffer = { start: 0, select: 0 };
+  var rawButtonsP2 = {
+    up: false, down: false, left: false, right: false,
+    a: false, b: false, c: false, x: false, y: false, z: false,
+    l: false, r: false, start: false, select: false, mode: false
+  };
+  var holdBufferP2 = { start: 0, select: 0 };
 
   // ==========================================
   // 现代 32768 环形缓冲区 (Ring Buffer) 音频架构
@@ -267,23 +273,28 @@
     });
   }
 
-  function computeInputMask() {
+  function computeMaskFrom(btns, hb) {
     var mask = 0;
-    if (rawButtons.up) mask |= BTN.UP;
-    if (rawButtons.down) mask |= BTN.DOWN;
-    if (rawButtons.left) mask |= BTN.LEFT;
-    if (rawButtons.right) mask |= BTN.RIGHT;
-    if (rawButtons.a || rawButtons.l) mask |= BTN.A;
-    if (rawButtons.b) mask |= BTN.B;
-    if (rawButtons.c || rawButtons.x || rawButtons.y || rawButtons.r) mask |= BTN.C;
-    if (rawButtons.start || holdBuffer.start > 0) mask |= BTN.START;
-    if (rawButtons.select || rawButtons.mode || holdBuffer.select > 0) mask |= BTN.MODE;
+    if (btns.up) mask |= BTN.UP;
+    if (btns.down) mask |= BTN.DOWN;
+    if (btns.left) mask |= BTN.LEFT;
+    if (btns.right) mask |= BTN.RIGHT;
+    if (btns.a || btns.l) mask |= BTN.A;
+    if (btns.b) mask |= BTN.B;
+    if (btns.c || btns.x || btns.y || btns.r) mask |= BTN.C;
+    if (btns.start || hb.start > 0) mask |= BTN.START;
+    if (btns.select || btns.mode || hb.select > 0) mask |= BTN.MODE;
     return mask;
   }
+
+  function computeInputMask() { return computeMaskFrom(rawButtons, holdBuffer); }
+  function computeInputMaskP2() { return computeMaskFrom(rawButtonsP2, holdBufferP2); }
 
   function tickHoldBuffers() {
     if (holdBuffer.start > 0) holdBuffer.start--;
     if (holdBuffer.select > 0) holdBuffer.select--;
+    if (holdBufferP2.start > 0) holdBufferP2.start--;
+    if (holdBufferP2.select > 0) holdBufferP2.select--;
   }
 
   function renderFrame() {
@@ -517,7 +528,7 @@
       var steps = 0;
       while (frameAccumulator >= targetFrameMs && steps < maxSteps) {
         api.setInput(0, computeInputMask());
-        api.setInput(1, 0);
+        api.setInput(1, computeInputMaskP2());
         api.runFrame();
         tickHoldBuffers();
         frameAccumulator -= targetFrameMs;
@@ -527,12 +538,15 @@
       if (steps > 0) renderFrame();
     },
 
-    setButton: function(btnId, pressed) {
+    setButton: function(btnId, pressed, player) {
       activateAudio();
-      var norm = String(btnId || "").toLowerCase().replace(/^btn-/, "");
-      rawButtons[norm] = !!pressed;
+      var isP2 = (player === 2 || String(btnId || "").startsWith("p2_"));
+      var norm = String(btnId || "").toLowerCase().replace(/^btn-/, "").replace(/^p[12]_/, "");
+      var target = isP2 ? rawButtonsP2 : rawButtons;
+      var hb = isP2 ? holdBufferP2 : holdBuffer;
+      target[norm] = !!pressed;
       if (pressed && (norm === "start" || norm === "select")) {
-        holdBuffer[norm] = 8;
+        hb[norm] = 8;
       }
     },
 
@@ -648,8 +662,11 @@
     reset: function() {
       if (!isBooted) return;
       Object.keys(rawButtons).forEach(function(k) { rawButtons[k] = false; });
+      Object.keys(rawButtonsP2).forEach(function(k) { rawButtonsP2[k] = false; });
       holdBuffer.start = 0;
       holdBuffer.select = 0;
+      holdBufferP2.start = 0;
+      holdBufferP2.select = 0;
       api.reset();
       runWarmupFrames();
       clearAudioRing();

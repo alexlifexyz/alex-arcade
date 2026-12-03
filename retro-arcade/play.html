@@ -225,6 +225,27 @@
       border-color: var(--emerald-bright) !important;
       transform: translateY(-1px);
     }
+    .save-btn {
+      background: linear-gradient(135deg, rgba(240, 193, 75, 0.2), rgba(217, 119, 6, 0.16)) !important;
+      color: #fef08a !important;
+      border: 1px solid rgba(240, 193, 75, 0.45) !important;
+      font-weight: 700;
+      box-shadow: 0 4px 14px rgba(240, 193, 75, 0.14);
+    }
+    .save-btn::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 2px;
+      background: var(--gold);
+      box-shadow: 0 0 7px var(--gold);
+      flex-shrink: 0;
+    }
+    .save-btn:hover {
+      background: linear-gradient(135deg, rgba(240, 193, 75, 0.32), rgba(217, 119, 6, 0.26)) !important;
+      border-color: var(--gold) !important;
+      transform: translateY(-1px);
+    }
 
     /* ---------- 舞台与屏幕外框 ---------- */
     .stage {
@@ -639,6 +660,21 @@
       font-size: 11px;
       color: var(--sub);
     }
+    .gamepad-assign-btn {
+      display: none;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 99px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #7dd3fc;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .gamepad-assign-btn:hover {
+      background: rgba(56, 189, 248, 0.22);
+    }
     #kbd-hint {
       color: #7dd3fc !important;
       font-size: 11px !important;
@@ -765,6 +801,260 @@
       color: #facc15;
     }
 
+    /* ---------- 网页存档中心弹窗 ---------- */
+    .save-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 6, 10, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      z-index: 46;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .save-modal.show { display: flex; }
+    .save-card {
+      background: rgba(18, 22, 34, 0.96);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 22px;
+      width: min(490px, 100%);
+      box-shadow: 0 28px 75px rgba(0, 0, 0, 0.85);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .save-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .save-title-group h3 {
+      font-size: 17px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .save-title-group p {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 3px;
+    }
+    .save-close-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      font-size: 16px;
+      cursor: pointer;
+      line-height: 1;
+      transition: background .12s, color .12s;
+    }
+    .save-close-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+    }
+    .save-slots {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 52vh;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .save-slot-card {
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: border-color .14s, background .14s;
+    }
+    .save-slot-card:hover {
+      border-color: rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.055);
+    }
+    .save-slot-card.has-data {
+      border-color: rgba(240, 193, 75, 0.28);
+    }
+    .slot-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .slot-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .slot-name {
+      font-size: 13px;
+      font-weight: 700;
+      color: #f1f5f9;
+    }
+    .slot-badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      letter-spacing: 0.5px;
+    }
+    .slot-badge.has-data {
+      background: rgba(16, 185, 129, 0.18);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+    .slot-badge.empty {
+      background: rgba(255, 255, 255, 0.06);
+      color: #94a3b8;
+    }
+    .slot-meta {
+      font-size: 11px;
+      color: #94a3b8;
+      font-family: var(--mono);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .slot-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .slot-btn {
+      padding: 6px 11px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all .12s;
+    }
+    .slot-btn.save {
+      background: rgba(240, 193, 75, 0.16);
+      color: #fef08a;
+      border-color: rgba(240, 193, 75, 0.35);
+    }
+    .slot-btn.save:hover {
+      background: rgba(240, 193, 75, 0.28);
+      border-color: var(--gold);
+    }
+    .slot-btn.load {
+      background: rgba(56, 189, 248, 0.16);
+      color: #bae6fd;
+      border-color: rgba(56, 189, 248, 0.35);
+    }
+    .slot-btn.load:hover:not(:disabled) {
+      background: rgba(56, 189, 248, 0.28);
+      border-color: var(--accent);
+    }
+    .slot-btn.delete {
+      background: rgba(255, 255, 255, 0.05);
+      color: #94a3b8;
+      border-color: var(--border);
+      padding: 6px 8px;
+    }
+    .slot-btn.delete:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+    .slot-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+    .save-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .save-file-ops {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .save-action-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border);
+      color: #e2e8f0;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background .12s, border-color .12s;
+    }
+    .save-action-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: var(--border-strong);
+      color: #fff;
+    }
+    .save-action-btn.file-label {
+      cursor: pointer;
+      margin: 0;
+    }
+    .save-shortcut-hint {
+      font-size: 11px;
+      color: #64748b;
+      font-family: var(--mono);
+    }
+
+    /* ---------- 全局悬浮气泡 Toast ---------- */
+    .web-toast {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translate(-50%, -24px);
+      background: rgba(13, 17, 26, 0.94);
+      border: 1px solid rgba(56, 189, 248, 0.38);
+      color: #f8fafc;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 20px;
+      border-radius: 999px;
+      box-shadow: 0 14px 38px rgba(0, 0, 0, 0.7);
+      z-index: 100;
+      opacity: 0;
+      pointer-events: none;
+      transition: all .24s cubic-bezier(0.16, 1, 0.3, 1);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      white-space: nowrap;
+    }
+    .web-toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+    .web-toast.success {
+      border-color: rgba(52, 211, 153, 0.55);
+      color: #ecfdf5;
+      background: rgba(6, 44, 30, 0.94);
+    }
+    .web-toast.error {
+      border-color: rgba(248, 113, 113, 0.55);
+      color: #fef2f2;
+      background: rgba(50, 12, 16, 0.94);
+    }
+
     /* ---------- 手机访客 (Client 2P) 专属全屏视窗 ---------- */
     body.is-client .topbar,
     body.is-client .notice,
@@ -840,6 +1130,95 @@
       background: #34d399;
       box-shadow: 0 0 8px #34d399;
       margin-right: 7px;
+    }
+
+    /* 1P 房主端 2P 在线状态徽章与按键指示灯 */
+    .netplay-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 10px;
+      height: 32px;
+      border-radius: 999px;
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(74, 222, 128, 0.35);
+      color: #4ade80;
+      font-size: 12px;
+      font-weight: 700;
+      user-select: none;
+    }
+    .netplay-indicator .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 6px #22c55e;
+    }
+    .netplay-indicator .key-flash {
+      display: none;
+      background: rgba(74, 222, 128, 0.25);
+      border: 1px solid rgba(74, 222, 128, 0.5);
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #fff;
+    }
+    .netplay-indicator.flash-active .key-flash {
+      display: inline-block;
+    }
+
+    /* 2P 连入时的浮动操作条 */
+    .p2-join-banner {
+      position: fixed;
+      top: 60px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid rgba(74, 222, 128, 0.5);
+      border-radius: 12px;
+      padding: 8px 16px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .p2-join-banner .banner-text {
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .p2-join-banner .banner-btn {
+      background: #22c55e;
+      color: #0f172a;
+      border: none;
+      border-radius: 6px;
+      font-weight: 800;
+      font-size: 12px;
+      padding: 5px 12px;
+      cursor: pointer;
+      transition: transform 0.1s, background 0.15s;
+    }
+    .p2-join-banner .banner-btn:hover {
+      background: #4ade80;
+      transform: scale(1.03);
+    }
+    .p2-join-banner .banner-close {
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      font-size: 14px;
+      cursor: pointer;
+      padding: 2px 6px;
+    }
+
+    .cap-btn.cap-restart {
+      background: rgba(245, 158, 11, 0.18) !important;
+      border-color: rgba(245, 158, 11, 0.6) !important;
+      color: #fde68a !important;
     }
 
     /* 手机端虚拟摇杆与按键层 */
@@ -1070,6 +1449,7 @@
       .mode-switch { padding: 2px; flex-shrink: 0; }
       .mode-btn { height: 24px; padding: 0 8px; font-size: 11px; }
       #btn-browser-fullscreen { display: none; }
+      .save-btn { height: 30px; padding: 0 8px; font-size: 11px; gap: 4px; flex-shrink: 0; }
       .netplay-btn { height: 30px; padding: 0 8px; font-size: 11px; gap: 4px; flex-shrink: 0; }
       .stage { padding: 0; }
       .frame-box { border-radius: 14px; }
@@ -1146,10 +1526,49 @@
         <button type="button" class="mode-btn" data-mode="virtual">手柄</button>
         <button type="button" class="mode-btn" data-mode="deck">掌机</button>
       </div>
+      <button type="button" class="mini-btn save-btn" id="btn-save-manager">存档</button>
       <button type="button" class="mini-btn" id="btn-browser-fullscreen">浏览器全屏</button>
       <button type="button" class="mini-btn netplay-btn" id="btn-netplay">双人联机</button>
+      <div class="netplay-indicator" id="netplay-indicator" style="display:none;">
+        <span class="dot"></span><span id="netplay-p2-text">2P 在线</span><span class="key-flash" id="netplay-key-flash"></span>
+      </div>
     </div>
   </header>
+
+  <!-- 2P 连入浮动横幅 -->
+  <div class="p2-join-banner" id="p2-join-banner" style="display:none;">
+    <span class="banner-text" id="banner-p2-text">2P 玩家已加入！如游戏已开打，请轻触开启双人开局</span>
+    <button type="button" class="banner-btn" id="btn-banner-restart">开启双人开局 (F4)</button>
+    <button type="button" class="banner-close" id="btn-banner-close">×</button>
+  </div>
+
+  <!-- 网页存档管理中心弹窗 -->
+  <div class="save-modal" id="save-modal">
+    <div class="save-card">
+      <div class="save-header">
+        <div class="save-title-group">
+          <h3 id="save-modal-title">游戏存档中心</h3>
+          <p id="save-modal-subtitle">浏览器本地多槽位进度保存，换机可导出备份</p>
+        </div>
+        <button type="button" class="save-close-btn" id="btn-close-save-modal" aria-label="关闭">×</button>
+      </div>
+
+      <div class="save-slots" id="save-slots"></div>
+
+      <div class="save-footer">
+        <div class="save-file-ops">
+          <button type="button" class="save-action-btn" id="btn-export-save">导出备份</button>
+          <label class="save-action-btn file-label" for="input-import-save">
+            <span>导入备份</span>
+            <input type="file" id="input-import-save" accept=".sav,.json,.txt" style="display:none;" />
+          </label>
+        </div>
+        <div class="save-shortcut-hint">快捷键：F5 快速存档 · F8 快速读档 · F9 存档中心</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="web-toast" id="web-toast"></div>
 
   <!-- 房主端联机弹窗 (扫码与房间管理) -->
   <div class="netplay-modal" id="netplay-modal">
@@ -1236,6 +1655,7 @@
   <footer class="footer">
     <div class="status-line">
       <span id="gamepad-status">检测中…</span>
+      <button type="button" id="gamepad-assign-btn" class="gamepad-assign-btn"></button>
       <span id="kbd-hint">键盘：WASD/方向键移动 · J 主键(B) · K 副键(A) · Enter 开始 · Shift 选择</span>
       <details id="debug-panel">
         <summary>诊断</summary>

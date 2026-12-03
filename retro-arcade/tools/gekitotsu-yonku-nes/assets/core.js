@@ -36,11 +36,13 @@
   let isWarmup = false;
   let speedMultiplier = 1;
 
-  // START / SELECT 8 帧按压防漏脉冲缓冲
+  // START / SELECT 8 帧按压防漏脉冲缓冲 (1P & 2P 独立)
   let startHoldFrames = 0;
   let selectHoldFrames = 0;
+  let startHoldFramesP2 = 0;
+  let selectHoldFramesP2 = 0;
 
-  // 虚拟按键状态跟踪 (Player 1)
+  // 虚拟按键状态跟踪 (Player 1 / Player 2)
   const rawButtons = {
     up: false,
     down: false,
@@ -48,6 +50,16 @@
     right: false,
     a: false,     // 冲撞加速
     b: false,     // 倒车 / 刹车
+    select: false,
+    start: false
+  };
+  const rawButtonsP2 = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    a: false,
+    b: false,
     select: false,
     start: false
   };
@@ -351,10 +363,15 @@
       // 清空按键与音频环形缓冲区
       startHoldFrames = 0;
       selectHoldFrames = 0;
+      startHoldFramesP2 = 0;
+      selectHoldFramesP2 = 0;
       audioWritePtr = 0;
       audioReadPtr = 0;
       for (const k in rawButtons) {
         rawButtons[k] = false;
+      }
+      for (const k in rawButtonsP2) {
+        rawButtonsP2[k] = false;
       }
       if (audioMasterGain && !isMute) {
         audioMasterGain.gain.value = 1.0;
@@ -364,7 +381,7 @@
     tick: function(dt) {
       if (!nes || !isBooted || isPaused) return;
 
-      // 8 帧按压防漏脉冲缓冲处理
+      // 8 帧按压防漏脉冲缓冲处理 (1P & 2P 独立)
       if (startHoldFrames > 0) {
         nes.buttonDown(1, NES_BTN.start);
         startHoldFrames--;
@@ -379,6 +396,20 @@
           nes.buttonUp(1, NES_BTN.select);
         }
       }
+      if (startHoldFramesP2 > 0) {
+        nes.buttonDown(2, NES_BTN.start);
+        startHoldFramesP2--;
+        if (startHoldFramesP2 === 0 && !rawButtonsP2.start) {
+          nes.buttonUp(2, NES_BTN.start);
+        }
+      }
+      if (selectHoldFramesP2 > 0) {
+        nes.buttonDown(2, NES_BTN.select);
+        selectHoldFramesP2--;
+        if (selectHoldFramesP2 === 0 && !rawButtonsP2.select) {
+          nes.buttonUp(2, NES_BTN.select);
+        }
+      }
 
       // 3× 加速单步驱动
       const steps = Math.max(1, Math.min(speedMultiplier, 3));
@@ -391,12 +422,14 @@
       if (!nes) return;
       unlockAudio();
 
-      const p = player === 2 ? 2 : 1;
-      const norm = String(btnId || "").toLowerCase().replace(/^btn-/, "");
+      const isP2 = (player === 2 || String(btnId || "").startsWith("p2_"));
+      const p = isP2 ? 2 : 1;
+      const norm = String(btnId || "").toLowerCase().replace(/^btn-/, "").replace(/^p[12]_/, "");
+      const target = isP2 ? rawButtonsP2 : rawButtons;
 
       // 记录按键物理状态
-      if (rawButtons.hasOwnProperty(norm)) {
-        rawButtons[norm] = !!isPressed;
+      if (target.hasOwnProperty(norm)) {
+        target[norm] = !!isPressed;
       }
 
       const st = getGameState();
@@ -422,15 +455,15 @@
 
         case "a":
           if (isPressed) {
-            // 智能双保险：在标题画面或选车画面按 A 键时，作为「确认/发车」语义向卡带分发纯粹的 START 脉冲，杜绝审核员因只按 A 误判按钮无法点击
-            if (isMenuStage) {
+            // 智能双保险：在标题画面或选车画面按 1P A 键时，作为「确认/发车」语义向卡带分发纯粹的 START 脉冲
+            if (!isP2 && isMenuStage) {
               startHoldFrames = 8;
-              nes.buttonDown(p, NES_BTN.start);
+              nes.buttonDown(1, NES_BTN.start);
             } else {
               nes.buttonDown(p, NES_BTN.a);
             }
           } else {
-            if (!isMenuStage) {
+            if (isP2 || !isMenuStage) {
               nes.buttonUp(p, NES_BTN.a);
             }
           }
@@ -443,18 +476,20 @@
 
         case "start":
           if (isPressed) {
-            startHoldFrames = 8;
+            if (isP2) startHoldFramesP2 = 8;
+            else startHoldFrames = 8;
             nes.buttonDown(p, NES_BTN.start);
-          } else if (startHoldFrames === 0) {
+          } else if ((isP2 ? startHoldFramesP2 : startHoldFrames) === 0) {
             nes.buttonUp(p, NES_BTN.start);
           }
           break;
 
         case "select":
           if (isPressed) {
-            selectHoldFrames = 8;
+            if (isP2) selectHoldFramesP2 = 8;
+            else selectHoldFrames = 8;
             nes.buttonDown(p, NES_BTN.select);
-          } else if (selectHoldFrames === 0) {
+          } else if ((isP2 ? selectHoldFramesP2 : selectHoldFrames) === 0) {
             nes.buttonUp(p, NES_BTN.select);
           }
           break;

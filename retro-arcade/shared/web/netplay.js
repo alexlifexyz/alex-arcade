@@ -41,10 +41,13 @@
   ];
 
   var ICE_SERVERS = [
-    { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.miwifi.com:3478' },
     { urls: 'stun:stun.qq.com:3478' },
-    { urls: 'stun:stun.l.google.com:19302' }
+    { urls: 'stun:stun.chat.bilibili.com:3478' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' }
   ];
 
   var Netplay = {
@@ -327,9 +330,11 @@
     };
   }
 
-  // 5. 信令 WebSocket 保底中继层（当 WebRTC UDP 被 Clash 代理 / 对称 NAT 拦截时毫秒级接管）
+  // 5. 信令 WebSocket 保底中继层（用于轻量按键、心跳与握手，绝不发送大体积图像以防打爆信令）
   function sendWsRelay(peer, dstPeerId, data) {
     if (!peer || !dstPeerId || !data) return false;
+    // 严格安全守卫：信令通道绝不中继超过 4KB 的图像大包，避免打爆 WebSocket 导致连接被 PeerJS 掐断！
+    if (data.d && String(data.d).length > 4096) return false;
     var sock = peer.socket || peer._socket;
     if (!sock || typeof sock.send !== 'function') return false;
     try {
@@ -476,13 +481,17 @@
       if (Netplay.frameStreamTimer) clearInterval(Netplay.frameStreamTimer);
       if (!getSourceCanvas || typeof document === 'undefined') return;
 
+      // 仅当 DataChannel 真正就绪且 WebRTC 视频流未渲染完成时，才通过 DataChannel 低频推送缩略图，绝不走信令
       Netplay.frameStreamTimer = setInterval(function () {
-        if (!Netplay.activeClientPeerId || clientWebrtcVideoOk) return;
-        // 检查底层 WebSocket 发送缓冲区，避免弱网积压延迟
-        try {
-          var rawWs = Netplay.peer && Netplay.peer.socket && Netplay.peer.socket._socket;
-          if (rawWs && rawWs.bufferedAmount > 49152) return;
-        } catch (_) {}
+        if (!Netplay.activeClientPeerId || clientWebrtcVideoOk) {
+          if (clientWebrtcVideoOk && Netplay.frameStreamTimer) {
+            clearInterval(Netplay.frameStreamTimer);
+            Netplay.frameStreamTimer = null;
+          }
+          return;
+        }
+        // 关键守卫：必须走已打开的 DataChannel 发送，绝不阻塞信令通道
+        if (!Netplay.conn || !Netplay.conn.open) return;
 
         var src = null;
         try { src = getSourceCanvas(); } catch (_) { src = null; }
@@ -503,25 +512,27 @@
           relayCtx.drawImage(src, 0, 0, w, h);
           var dataUrl = '';
           if (useWebp) {
-            dataUrl = relayCanvas.toDataURL('image/webp', 0.52);
+            dataUrl = relayCanvas.toDataURL('image/webp', 0.45);
             if (dataUrl.indexOf('data:image/webp') !== 0) {
               useWebp = false;
-              dataUrl = relayCanvas.toDataURL('image/jpeg', 0.55);
+              dataUrl = relayCanvas.toDataURL('image/jpeg', 0.5);
             }
           } else {
-            dataUrl = relayCanvas.toDataURL('image/jpeg', 0.55);
+            dataUrl = relayCanvas.toDataURL('image/jpeg', 0.5);
           }
-          if (dataUrl) {
-            sendToClient(Netplay.activeClientPeerId, {
-              type: 'frame',
-              d: dataUrl,
-              w: src.width,
-              h: src.height,
-              t: Date.now()
-            });
+          if (dataUrl && Netplay.conn && Netplay.conn.open) {
+            try {
+              Netplay.conn.send({
+                type: 'frame',
+                d: dataUrl,
+                w: src.width,
+                h: src.height,
+                t: Date.now()
+              });
+            } catch (_) {}
           }
         } catch (_) {}
-      }, 72);
+      }, 250);
     }
 
     function pushStreamToClient(clientPeerId, isAudioUpgrade) {
@@ -667,7 +678,19 @@
     });
 
     Netplay.peer.on('error', function (err) {
-      console.warn('Peer 错误:', err);
+      console.warn('房主 Peer 状态报告:', err && err.type ? err.type : err);
+      var errType = err && err.type ? String(err.type) : '';
+      if (errType === 'unavailable-id' || errType === 'network' || errType === 'socket-error' || errType === 'server-error') {
+        if (!Netplay.activeClientPeerId) {
+          if (typeof opts.onStatus === 'function') opts.onStatus('信令网络重试中...');
+          setTimeout(function () {
+            if (!Netplay.isHost || Netplay.activeClientPeerId) return;
+            try { if (Netplay.peer) Netplay.peer.destroy(); } catch (_) {}
+            Netplay.roomId = generateRoomId();
+            Netplay.startHost(opts);
+          }, 1200);
+        }
+      }
     });
   };
 
@@ -824,7 +847,13 @@
     });
 
     Netplay.peer.on('error', function (err) {
-      console.warn('Peer 错误:', err);
+      console.warn('访客 Peer 状态报告:', err && err.type ? err.type : err);
+      var errType = err && err.type ? String(err.type) : '';
+      if (errType === 'peer-unavailable') {
+        if (typeof opts.onStatus === 'function') opts.onStatus('1P 房主尚未上线或房间已失效，请重新扫码');
+      } else if (errType === 'network' || errType === 'socket-error' || errType === 'server-error') {
+        if (typeof opts.onStatus === 'function') opts.onStatus('信令网络波动，正在重试连接...');
+      }
     });
   };
 

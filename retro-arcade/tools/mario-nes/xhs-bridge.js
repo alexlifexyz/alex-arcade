@@ -20,6 +20,7 @@
   var STORAGE_MIN = 9460;
   var VIBRATE_MIN = 9500;
   var WINDOW_MIN = 9490;
+  var FOLLOW_MIN = 9510;
   var LEADERBOARD_MIN = 9510;
   var CLOUD_STORAGE_MIN = 9510;
 
@@ -199,6 +200,46 @@
           });
         } catch (e) {
           callback(null);
+        }
+      });
+    },
+
+    /** 引导关注当前小工具作者（临时切回 11/30 下线前原生弹窗，兼容 Promise/回调）。 */
+    openFollowAuthor: function (callback) {
+      ready().then(function () {
+        var tool = miniTool();
+        if (!tool || typeof tool.followAuthor !== 'function') {
+          if (callback) callback(new Error('followAuthor unavailable'));
+          return;
+        }
+        var done = false;
+        var ok = function (res) { if (!done) { done = true; if (callback) callback(null, res); } };
+        var fail = function (err) { if (!done) { done = true; if (callback) callback(err || new Error('followAuthor failed')); } };
+        try {
+          var ret = tool.followAuthor({ success: ok, fail: fail });
+          if (ret && typeof ret.then === 'function') ret.then(ok, fail);
+        } catch (e) {
+          fail(e);
+        }
+      });
+    },
+
+    /** 查询当前用户是否已关注小工具作者。 */
+    getFollowStatus: function (callback) {
+      ready().then(function () {
+        var tool = miniTool();
+        if (!tool || typeof tool.getFollowStatus !== 'function') {
+          if (callback) callback(new Error('getFollowStatus unavailable'));
+          return;
+        }
+        var done = false;
+        var ok = function (res) { if (!done) { done = true; if (callback) callback(null, res); } };
+        var fail = function (err) { if (!done) { done = true; if (callback) callback(err || new Error('getFollowStatus failed')); } };
+        try {
+          var ret = tool.getFollowStatus({ success: ok, fail: fail });
+          if (ret && typeof ret.then === 'function') ret.then(ok, fail);
+        } catch (e) {
+          fail(e);
         }
       });
     },

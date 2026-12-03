@@ -116,7 +116,20 @@
     // 物理防互冲：上下不共存，左右不共存
     if ((mask & 3) === 3) mask &= ~3;
     if ((mask & 12) === 12) mask &= ~12;
-    return mask;
+
+    let mask2 = 0;
+    for (const k in btnStateP2) {
+      if ((btnStateP2[k] || (holdBufferP2[k] && holdBufferP2[k] > 0)) && BTN_MAP[k]) {
+        mask2 |= BTN_MAP[k];
+      }
+    }
+    if (btnStateP2.x && ((turboCounter >> 1) & 1) === 0) {
+      mask2 |= 16;
+    }
+    if ((mask2 & 3) === 3) mask2 &= ~3;
+    if ((mask2 & 12) === 12) mask2 &= ~12;
+
+    return (mask & 0xFFFF00FF) | ((mask2 & 0xFF) << 8);
   }
 
   const KEY_MAP = {

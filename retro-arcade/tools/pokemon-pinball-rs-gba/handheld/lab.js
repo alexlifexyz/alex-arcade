@@ -220,7 +220,7 @@
     }
   }
 
-  // 合规品牌导流：右上角「···」精准指向气泡 + 面板底部合集名片（零外部关注接口调用）
+  // 合规品牌指引：右上角「···」精准指向气泡 + 面板底部合集名片（零外部关注接口调用）
   var menuGuideTimer = null;
   var menuGuideAutoShown = false;
   var MENU_GUIDE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -330,6 +330,34 @@
     if (btn) {
       btn.addEventListener("click", function (ev) {
         ev.stopPropagation();
+        var mt = window.xhs && window.xhs.miniTool;
+        var followed = false;
+        try { followed = localStorage.getItem("ggemu_author_followed") === "1"; } catch (_) {}
+        if (!followed && mt && typeof mt.followAuthor === "function") {
+          try {
+            var settled = false;
+            var onOk = function (res) {
+              if (settled) return;
+              settled = true;
+              if (!res || res.follow_status !== 0) {
+                try { localStorage.setItem("ggemu_author_followed", "1"); } catch (_) {}
+                toast("关注成功，欢迎常来「Alex 游戏百宝箱」");
+              }
+            };
+            var onFail = function () {
+              if (settled) return;
+              settled = true;
+              showMenuGuideBubble(
+                "Alex 游戏百宝箱 · 200+ 经典",
+                "1. 点击右上角「···」\n2. 点作者旁「关注」进主页畅玩",
+                true
+              );
+            };
+            var ret = mt.followAuthor({ success: onOk, fail: onFail });
+            if (ret && typeof ret.then === "function") ret.then(onOk, onFail);
+            return;
+          } catch (_) {}
+        }
         showMenuGuideBubble(
           "Alex 游戏百宝箱 · 200+ 经典",
           "1. 点击右上角「···」\n2. 点作者旁「关注」进主页畅玩",
@@ -1488,8 +1516,8 @@
       }
 
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(sw * dpr);
-      canvas.height = Math.round(sh * dpr);
+      canvas.width = Math.max(2, Math.round(sw * dpr) & ~1);
+      canvas.height = Math.max(2, Math.round(sh * dpr) & ~1);
       canvas.style.width = sw + "px";
       canvas.style.height = sh + "px";
       canvas.style.position = "absolute";
@@ -1589,8 +1617,8 @@
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
     var sw = Math.max(2, box.screen.w);
     var sh = Math.max(2, box.screen.h);
-    canvas.width = Math.round(sw * dpr);
-    canvas.height = Math.round(sh * dpr);
+    canvas.width = Math.max(2, Math.round(sw * dpr) & ~1);
+    canvas.height = Math.max(2, Math.round(sh * dpr) & ~1);
     canvas.style.width = sw + "px";
     canvas.style.height = sh + "px";
     canvas.style.position = "absolute";
@@ -1640,8 +1668,8 @@
     var w = (box && box.dest && box.dest.w) || 390;
     var h = (box && box.dest && box.dest.h) || 844;
     var cv = outCv || document.createElement("canvas");
-    var pw = Math.max(2, Math.round(w * sc));
-    var ph = Math.max(2, Math.round(h * sc));
+    var pw = Math.max(2, Math.round(w * sc) & ~1);
+    var ph = Math.max(2, Math.round(h * sc) & ~1);
     if (cv.width !== pw || cv.height !== ph) {
       cv.width = pw;
       cv.height = ph;
@@ -2353,7 +2381,14 @@
   }
 
   function recMime() {
-    var list = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp8", "video/webm"];
+    var list = [
+      "video/mp4;codecs=avc1.42E01E",
+      "video/mp4;codecs=avc1,mp4a.40.2",
+      "video/mp4",
+      "video/webm;codecs=vp8,opus",
+      "video/webm;codecs=vp8",
+      "video/webm"
+    ];
     var i;
     if (!window.MediaRecorder || typeof window.MediaRecorder.isTypeSupported !== "function") return "";
     for (i = 0; i < list.length; i++) if (window.MediaRecorder.isTypeSupported(list[i])) return list[i];
@@ -2411,7 +2446,8 @@
       var ok = function (r) { if (!done) { done = true; resolve(r); } };
       var fail = function (e) { if (!done) { done = true; reject(e); } };
       try {
-        var req = { data: dataUrl, suffix: suffix || ".mp4", success: ok, fail: fail };
+        var sfx = suffix || ".mp4";
+        var req = { data: dataUrl, fileType: sfx, suffix: sfx, success: ok, fail: fail };
         var ret = mt.writeTempFile(req);
         if (ret && typeof ret.then === "function") ret.then(ok, fail);
       } catch (err) { fail(err); }
@@ -2438,8 +2474,8 @@
       cleanupTempFile(mt, lastTempVideoPath);
       lastTempVideoPath = "";
     }
-    var title = String(cfg.shareTitle || (gameLabel + " 实录")).slice(0, 20);
-    var content = String(cfg.shareContent || ("重温经典掌机游戏，这是我刚录制的精彩片段！\n\n#小红书小工具 #Alex游戏百宝箱 #怀旧游戏 #经典游戏 #童年回忆")).slice(0, 1000);
+    var title = String(cfg.shareTitle || (gameLabel + " " + secs + "秒高光实录")).slice(0, 20);
+    var content = String(cfg.shareContent || ("#小红书小工具 刚在手机掌机里录了一段 " + secs + " 秒《" + gameLabel + "》原声实况！\n复古按键手感和原版配乐还是当年的味道，打开就能直接开玩，你们当年最拿手的是哪一关？评论区聊聊！\n\n#Alex游戏百宝箱 #怀旧游戏 #经典掌机 #童年回忆")).slice(0, 1000);
     toast("正在生成视频…");
     var fr = new FileReader();
     fr.onerror = function () {
@@ -2451,15 +2487,29 @@
         return;
       }
       var writtenPath = "";
-      writeTempFile(mt, fr.result, ".mp4").then(function (r) {
+      var videoSuffix = (blob && blob.type && blob.type.indexOf("webm") >= 0 && blob.type.indexOf("mp4") < 0) ? ".webm" : ".mp4";
+      writeTempFile(mt, fr.result, videoSuffix).then(function (r) {
         writtenPath = (r && (r.filePath || r.tempFilePath)) || "";
         if (!writtenPath) throw new Error("没有拿到视频文件");
         lastTempVideoPath = writtenPath;
-        return mt.postNote({
-          title: title,
-          content: content,
-          pageType: "video_publish",
-          mediaInfo: { video_resources: { video_url: writtenPath } }
+        return new Promise(function (resolve, reject) {
+          var done = false;
+          var ok = function (res) { if (!done) { done = true; resolve(res); } };
+          var fail = function (err) { if (!done) { done = true; reject(err); } };
+          try {
+            var ret = mt.postNote({
+              title: title,
+              content: content,
+              pageType: "video_publish",
+              mediaInfo: { video_resources: { video_url: writtenPath } },
+              success: ok,
+              fail: fail
+            });
+            if (ret && typeof ret.then === "function") ret.then(ok, fail);
+            else if (!ret) ok();
+          } catch (err) {
+            fail(err);
+          }
         });
       }).then(function () {
         finish("即将打开发布页");
@@ -2482,10 +2532,25 @@
     fr.readAsDataURL(blob);
   }
 
+  var recFallbackTimer = null;
+
   function stopRecord() {
     if (recTimer) { clearTimeout(recTimer); recTimer = null; }
     if (recorder && recorder.state !== "inactive") {
-      try { recorder.stop(); } catch (_) {}
+      try {
+        if (typeof recorder.requestData === "function" && recorder.state === "recording") {
+          try { recorder.requestData(); } catch (_) {}
+        }
+        recorder.stop();
+      } catch (_) {}
+      if (!recFallbackTimer) {
+        recFallbackTimer = setTimeout(function () {
+          recFallbackTimer = null;
+          if (recorder && typeof recorder._finalizeFallback === "function") {
+            recorder._finalizeFallback();
+          }
+        }, 900);
+      }
     }
   }
 
@@ -2519,20 +2584,36 @@
         recCompCanvas = composeFullCanvas(1, recCompCanvas);
         targetCv = recCompCanvas;
       }
-      var stream = targetCv.captureStream(30);
+      var rawStream = targetCv.captureStream(30);
+      var videoTrack = rawStream.getVideoTracks ? rawStream.getVideoTracks()[0] : null;
+      if (!videoTrack) {
+        toast("无法获取画面流");
+        return;
+      }
+      var audioHostStream = new MediaStream();
+      attachInternalAudioTrack(audioHostStream);
+      var audioTrack = audioHostStream.getAudioTracks ? audioHostStream.getAudioTracks()[0] : null;
+      var combinedTracks = audioTrack ? [videoTrack, audioTrack] : [videoTrack];
+      var stream = (typeof MediaStream === "function") ? new MediaStream(combinedTracks) : rawStream;
       recCurrentStream = stream;
-      attachInternalAudioTrack(stream);
-      recorder = new MediaRecorder(stream, opts);
+      try {
+        recorder = new MediaRecorder(stream, opts);
+      } catch (_) {
+        recorder = new MediaRecorder(stream);
+      }
       recorder.ondataavailable = function (ev) {
         if (ev.data && ev.data.size) { recChunks.push(ev.data); recBytes += ev.data.size; }
         if (recBytes > 33554432) { toast("画面太复杂，提前收尾"); stopRecord(); }
       };
-      recorder.onstop = function () {
+      var finalizeRecord = function () {
+        if (!recorder) return;
+        var curRec = recorder;
+        recorder = null;
         if (recTimer) { clearTimeout(recTimer); recTimer = null; }
+        if (recFallbackTimer) { clearTimeout(recFallbackTimer); recFallbackTimer = null; }
         cleanupMediaStream();
         var secs = Math.max(1, Math.round((Date.now() - recStartAt) / 1000));
-        var blob = new Blob(recChunks, { type: (recorder && recorder.mimeType || mime || "video/webm").split(";")[0] });
-        recorder = null;
+        var blob = new Blob(recChunks, { type: (curRec && curRec.mimeType || mime || "video/webm").split(";")[0] });
         if (!blob.size) {
           recBusy = false;
           recLabel("录制", false);
@@ -2541,6 +2622,8 @@
         }
         publishVideo(blob, secs);
       };
+      recorder._finalizeFallback = finalizeRecord;
+      recorder.onstop = finalizeRecord;
       recorder.start(500);
       recStartAt = Date.now();
       recTimer = setTimeout(stopRecord, 59000);

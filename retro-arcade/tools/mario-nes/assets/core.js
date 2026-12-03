@@ -1,46 +1,61 @@
-// Mario NES Core Adapter (GGEMU_CORE for JSNES)
+// 超级马里奥兄弟 NES 内核适配 (GGEMU_CORE for JSNES, v2.1 标准契约)
 (function() {
   "use strict";
 
-  const NES_W = 256;
-  const NES_H = 240;
-  const FPS = 60;
-  const FRAME_MS = 1000 / FPS;
+  var NES_W = 256;
+  var NES_H = 240;
+  var FPS = 60;
+  var FRAME_MS = 1000 / FPS;
+  var WARMUP_FRAMES = 70;
 
-  const offscreenCanvas = document.createElement("canvas");
-  offscreenCanvas.width = NES_W;
-  offscreenCanvas.height = NES_H;
-  const offscreenCtx = offscreenCanvas.getContext("2d", { alpha: false });
-  const imgData = offscreenCtx.createImageData(NES_W, NES_H);
-  const pixelBuf = new Uint32Array(imgData.data.buffer);
+  var offscreenCanvas = null;
+  var offscreenCtx = null;
+  var imgData = null;
+  var pixelBuf = null;
 
-  let nes = null;
-  let isBooted = false;
-  let isPaused = false;
-  let speedMultiplier = 1;
-  let turboTick = 0;
-  let starGuard = false;
-  let fireFlower = false;
-  let lightJump = false;
-  let prevPlayerState = 0;
+  function ensureCanvas() {
+    if (offscreenCanvas) return;
+    if (typeof document !== "undefined" && document.createElement) {
+      offscreenCanvas = document.createElement("canvas");
+      offscreenCanvas.width = NES_W;
+      offscreenCanvas.height = NES_H;
+      offscreenCtx = offscreenCanvas.getContext("2d", { alpha: false });
+      imgData = offscreenCtx.createImageData(NES_W, NES_H);
+      pixelBuf = new Uint32Array(imgData.data.buffer);
+    }
+  }
 
+  var nes = null;
+  var isBooted = false;
+  var isPaused = false;
+  var isMute = false;
+  var speedMultiplier = 1;
+  var turboTick = 0;
+  var cachedBinaryRom = null;
+  var prevPlayerState = 0;
 
-  // 虚拟按键状态跟踪
-  const rawButtons = {
+  // 通关攻略开关（默认全部关闭，支持随时双向关回原版）
+  var cheatOpts = {
+    fireFlower: false,
+    blinkGuard: false,
+    reserveLives: false,
+    lightJump: false
+  };
+
+  // 虚拟按键状态与 8 帧防漏缓冲
+  var rawButtons = {
     up: false,
     down: false,
     left: false,
     right: false,
     a: false,
     b: false,
-    dash_jump: false,
-    ta: false,
     select: false,
     start: false
   };
-  const holdBuffer = { start: 0, select: 0 };
+  var holdBuffer = { start: 0, select: 0 };
 
-  const NES_BTN = {
+  var NES_BTN = {
     a: 0,
     b: 1,
     select: 2,
@@ -51,41 +66,55 @@
     right: 7
   };
 
-  // 手机 WebView 静音开关默认吃掉普通网页声。要在创建上下文前把会话设成 playback。
-  // 扬声器必须马上接上。等 state 变成 running 再接，小红书里会一直停在 suspended，整段没声。
-  const AUDIO_BUF_SIZE = 32768;
-  const sampleBufL = new Float32Array(AUDIO_BUF_SIZE);
-  const sampleBufR = new Float32Array(AUDIO_BUF_SIZE);
-  let audioWritePtr = 0;
-  let audioReadPtr = 0;
-  let audioCtx = null;
-  let audioScriptNode = null;
-  let audioCallbacks = 0;
-  let audioSamples = 0;
-  let audioPeak = 0;
+  // 手机端环形音频缓冲与四重硬件级静音锁
+  var AUDIO_BUF_SIZE = 32768;
+  var sampleBufL = new Float32Array(AUDIO_BUF_SIZE);
+  var sampleBufR = new Float32Array(AUDIO_BUF_SIZE);
+  var audioWritePtr = 0;
+  var audioReadPtr = 0;
+  var audioCtx = null;
+  var audioScriptNode = null;
+  var masterGain = null;
+  var recDestNode = null;
+  var audioCallbacks = 0;
+  var audioSamples = 0;
+  var audioPeak = 0;
+  var audioPrimes = 0;
 
   function audioAvailable() {
-    return (audioWritePtr - Math.floor(audioReadPtr) + AUDIO_BUF_SIZE) % AUDIO_BUF_SIZE;
+    return (audioWritePtr - Math.floor(audioReadPtr) + AUDIO_BUF_SIZE) & (AUDIO_BUF_SIZE - 1);
+  }
+
+  function clearAudioRing() {
+    sampleBufL.fill(0);
+    sampleBufR.fill(0);
+    audioWritePtr = 0;
+    audioReadPtr = 0;
   }
 
   function onAudioProcess(e) {
     audioCallbacks++;
-    const outL = e.outputBuffer.getChannelData(0);
-    const outR = e.outputBuffer.getChannelData(1);
-    const rate = audioCtx && audioCtx.sampleRate ? audioCtx.sampleRate : 44100;
-    const ratio = 44100 / rate;
+    var outL = e.outputBuffer.getChannelData(0);
+    var outR = e.outputBuffer.getChannelData(1);
+    if (isMute) {
+      outL.fill(0);
+      outR.fill(0);
+      return;
+    }
+    var rate = audioCtx && audioCtx.sampleRate ? audioCtx.sampleRate : 44100;
+    var ratio = 44100 / rate;
 
-    for (let i = 0; i < outL.length; i++) {
+    for (var i = 0; i < outL.length; i++) {
       if (audioAvailable() < 2) {
         outL[i] = 0;
         outR[i] = 0;
         continue;
       }
-      const r = Math.floor(audioReadPtr);
-      const frac = audioReadPtr - r;
-      const nextR = (r + 1) & (AUDIO_BUF_SIZE - 1);
-      const left = sampleBufL[r] + (sampleBufL[nextR] - sampleBufL[r]) * frac;
-      const right = sampleBufR[r] + (sampleBufR[nextR] - sampleBufR[r]) * frac;
+      var r = Math.floor(audioReadPtr);
+      var frac = audioReadPtr - r;
+      var nextR = (r + 1) & (AUDIO_BUF_SIZE - 1);
+      var left = sampleBufL[r] + (sampleBufL[nextR] - sampleBufL[r]) * frac;
+      var right = sampleBufR[r] + (sampleBufR[nextR] - sampleBufR[r]) * frac;
       outL[i] = left;
       outR[i] = right;
       if (left > audioPeak) audioPeak = left;
@@ -97,19 +126,30 @@
     }
   }
 
-  function initAudioContext() {
+  function activateAudio() {
+    if (isMute) return;
     try {
-      if (navigator.audioSession && navigator.audioSession.type !== "playback") {
+      if (typeof navigator !== "undefined" && navigator.audioSession && navigator.audioSession.type !== "playback") {
         navigator.audioSession.type = "playback";
       }
     } catch (_) {}
 
+    if (typeof window !== "undefined" && window.xhs && window.xhs.miniTool) {
+      try {
+        if (typeof window.xhs.miniTool.enableAudio === "function") {
+          window.xhs.miniTool.enableAudio();
+        }
+      } catch (_) {}
+    }
+
     if (audioCtx && audioCtx.state === "closed") {
       audioCtx = null;
       audioScriptNode = null;
+      masterGain = null;
     }
-    if (!audioCtx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
+
+    if (!audioCtx && typeof window !== "undefined") {
+      var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       try {
         try {
@@ -121,251 +161,289 @@
         audioCtx = null;
         return;
       }
+    }
+
+    if (audioCtx && (audioCtx.state === "suspended" || audioCtx.state === "interrupted")) {
+      audioCtx.resume().catch(function() {});
+    }
+
+    // 播放 1 采样静音 BufferSource，突破移动端音频锁
+    if (audioCtx && audioPrimes < 5) {
+      audioPrimes++;
       try {
+        var dummy = audioCtx.createBufferSource();
+        dummy.buffer = audioCtx.createBuffer(1, 1, audioCtx.sampleRate || 44100);
+        dummy.connect(audioCtx.destination);
+        dummy.start(0);
+      } catch (_) {}
+    }
+
+    if (audioCtx && !audioScriptNode) {
+      try {
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = isMute ? 0 : 1;
+        masterGain.connect(audioCtx.destination);
+
         audioScriptNode = audioCtx.createScriptProcessor(2048, 0, 2);
         audioScriptNode.onaudioprocess = onAudioProcess;
-        audioScriptNode.connect(audioCtx.destination);
+        audioScriptNode.connect(masterGain);
+        if (recDestNode) {
+          try { audioScriptNode.connect(recDestNode); } catch (_) {}
+        }
         audioReadPtr = audioWritePtr;
       } catch (e) {
         console.warn("createScriptProcessor fail:", e);
       }
     }
-    if (audioCtx && audioCtx.state !== "running") {
-      audioCtx.resume().catch(function() {});
-    }
   }
 
-  ["touchend", "click", "keydown"].forEach((evt) => {
-    document.addEventListener(evt, () => {
-      initAudioContext();
-    }, { capture: true, passive: true });
-  });
+  // 全局手势与回切监听（静音时阻断自动唤醒）
+  if (typeof document !== "undefined" && document.addEventListener) {
+    ["touchstart", "touchend", "touchmove", "click", "keydown", "mousedown"].forEach(function(evt) {
+      document.addEventListener(evt, function() {
+        if (!isMute) activateAudio();
+      }, { capture: true, passive: true });
+    });
 
-  // 多维全兼容键盘映射解析（数字 keyCode + 字符 key + 物理 code 三重兜底，彻底解决移动端蓝牙键盘 e.code 缺失与输入法拦截）
-  function resolveKeyAction(e) {
-    const codeNum = e.keyCode || e.which;
-    const KEYCODE_MAP = {
-      87: "up",         // W
-      38: "up",         // ↑
-      83: "down",       // S
-      40: "down",       // ↓
-      65: "left",       // A
-      37: "left",       // ←
-      68: "right",      // D
-      39: "right",      // →
-      74: "b",          // J 奔跑/火球
-      75: "a",          // K 跳跃
-      32: "a",          // Space 空格跳跃
-      13: "start",      // Enter 回车开始/暂停
-      16: "select",     // Shift 选择
-      85: "dash_jump",  // U 冲刺大跳
-      73: "ta"          // I 连跳
-    };
-    if (codeNum && KEYCODE_MAP[codeNum]) return KEYCODE_MAP[codeNum];
-
-    const keyStr = (e.key || "").toLowerCase();
-    const KEYSTR_MAP = {
-      w: "up", arrowup: "up",
-      s: "down", arrowdown: "down",
-      a: "left", arrowleft: "left",
-      d: "right", arrowright: "right",
-      j: "b", k: "a", " ": "a", spacebar: "a",
-      enter: "start", shift: "select",
-      u: "dash_jump", i: "ta"
-    };
-    if (keyStr && KEYSTR_MAP[keyStr]) return KEYSTR_MAP[keyStr];
-
-    const codeStr = e.code || "";
-    const CODE_MAP = {
-      KeyW: "up", ArrowUp: "up",
-      KeyS: "down", ArrowDown: "down",
-      KeyA: "left", ArrowLeft: "left",
-      KeyD: "right", ArrowRight: "right",
-      KeyJ: "b", KeyK: "a", Space: "a",
-      Enter: "start", ShiftLeft: "select", ShiftRight: "select",
-      KeyU: "dash_jump", KeyI: "ta"
-    };
-    return CODE_MAP[codeStr] || null;
+    document.addEventListener("visibilitychange", function() {
+      if (document.visibilityState === "visible" && !isMute) {
+        activateAudio();
+      }
+    });
   }
 
-  function handleKeyDown(e) {
-    const act = resolveKeyAction(e);
-    if (act) {
-      rawButtons[act] = true;
-      if (act === "start") holdBuffer.start = 12;
-      if (act === "select") holdBuffer.select = 12;
-      if (e.cancelable) e.preventDefault();
-    }
-  }
-
-  function handleKeyUp(e) {
-    const act = resolveKeyAction(e);
-    if (act) {
-      rawButtons[act] = false;
-      if (e.cancelable) e.preventDefault();
-    }
-  }
-
-  // 字符输入双保险：针对移动端蓝牙键盘被系统拼音输入法截获为文本输入的兜底转换
-  const CHAR_TO_ACTION = {
-    w: "up", s: "down", a: "left", d: "right",
-    j: "b", k: "a", " ": "a", u: "dash_jump", i: "ta"
+  // 全局键盘映射（不创建文本框，不劫持焦点）
+  var KEY_MAP = {
+    KeyW: "up", ArrowUp: "up",
+    KeyS: "down", ArrowDown: "down",
+    KeyA: "left", ArrowLeft: "left",
+    KeyD: "right", ArrowRight: "right",
+    KeyJ: "b", KeyK: "a", Space: "a",
+    ShiftLeft: "select", ShiftRight: "select",
+    Enter: "start"
   };
 
-  function triggerKeyPulse(action, durationMs) {
-    if (!action) return;
-    rawButtons[action] = true;
-    if (action === "start") holdBuffer.start = 12;
-    if (action === "select") holdBuffer.select = 12;
-    setTimeout(() => {
-      rawButtons[action] = false;
-    }, durationMs || 100);
-  }
-
-  function handleTrapInput(e) {
-    const trap = document.getElementById("hw-kbd-trap");
-    const rawVal = (e && e.data) ? String(e.data) : (trap ? trap.value : "");
-    const val = (rawVal || "").toLowerCase();
-    for (let i = 0; i < val.length; i++) {
-      const ch = val[i];
-      if (CHAR_TO_ACTION[ch]) {
-        triggerKeyPulse(CHAR_TO_ACTION[ch], 120);
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("keydown", function(e) {
+      var btn = KEY_MAP[e.code];
+      if (btn) {
+        rawButtons[btn] = true;
+        if (btn === "start" || btn === "select") holdBuffer[btn] = 8;
+        if (e.preventDefault) e.preventDefault();
       }
-    }
-    if (trap) trap.value = "";
-  }
-
-  // 全局各层级（window + document + canvas + trap）捕获监听
-  window.addEventListener("keydown", handleKeyDown, { capture: true });
-  document.addEventListener("keydown", handleKeyDown, { capture: true });
-  window.addEventListener("keyup", handleKeyUp, { capture: true });
-  document.addEventListener("keyup", handleKeyUp, { capture: true });
-
-  const trapEl = document.getElementById("hw-kbd-trap");
-  if (trapEl) {
-    trapEl.addEventListener("keydown", handleKeyDown, { capture: true });
-    trapEl.addEventListener("keyup", handleKeyUp, { capture: true });
-    trapEl.addEventListener("input", handleTrapInput);
-    trapEl.addEventListener("beforeinput", (e) => {
-      const d = (e.data || "").toLowerCase();
-      if (d && CHAR_TO_ACTION[d]) {
-        triggerKeyPulse(CHAR_TO_ACTION[d], 120);
-        if (e.cancelable) e.preventDefault();
+    });
+    window.addEventListener("keyup", function(e) {
+      var btn = KEY_MAP[e.code];
+      if (btn) {
+        rawButtons[btn] = false;
+        if (e.preventDefault) e.preventDefault();
       }
     });
   }
 
-  // iOS 只把蓝牙键盘送给真正的文本框。点过左下角「键盘」之后才抢回焦点，避免一进游戏就弹出软键盘。
-  let kbdArmed = false;
-  window.__kbdArmed = false;
-
-  function focusTrap() {
-    const trap = document.getElementById("hw-kbd-trap");
-    if (!trap) return;
-    try { trap.focus({ preventScroll: true }); } catch (_) { try { trap.focus(); } catch (__) {} }
+  function romStorageId() {
+    var c = typeof window !== "undefined" ? window.GGEMU_CONFIG : null;
+    return (c && (c.romId || c.title || c.gameId)) || "handheld-preview";
   }
 
-  function ensureFocus() {
-    if (kbdArmed) focusTrap();
-    if (typeof paintKbdDiag === "function") paintKbdDiag();
-  }
-  ["touchstart", "touchend", "click", "mousedown"].forEach(evt => {
-    document.addEventListener(evt, ensureFocus, { passive: true });
-  });
-  if (trapEl) {
-    trapEl.addEventListener("focus", () => {
-      kbdArmed = true;
-      window.__kbdArmed = true;
-      trapEl.placeholder = "键盘已开";
-      if (trapEl.classList) trapEl.classList.add("is-on");
-      if (typeof paintKbdDiag === "function") paintKbdDiag();
-    });
-    trapEl.addEventListener("blur", () => {
-      if (typeof paintKbdDiag === "function") paintKbdDiag();
+  // 容器持久化双写：备份到 xhs.miniTool.setStorage，防止冷重启后 WebView 清理本地缓存导致丢档
+  function syncSlotsToBridge() {
+    if (typeof window === "undefined" || !window.xhsBridge || typeof localStorage === "undefined") return;
+    var rid = romStorageId();
+    var keys = ["ggemu_slots_" + rid, "ggemu_slot_" + rid + "_1", "ggemu_slot_" + rid + "_2", "ggemu_slot_" + rid + "_3"];
+    keys.forEach(function(k) {
+      try {
+        var raw = localStorage.getItem(k);
+        if (!raw) return;
+        var parsed = JSON.parse(raw);
+        window.xhsBridge.setItem(k, parsed);
+      } catch (_) {}
     });
   }
-  document.addEventListener("focusin", (e) => {
-    if (!kbdArmed) return;
-    const t = e.target;
-    if (!t || t.id === "hw-kbd-trap") return;
-    const tag = t.tagName || "";
-    if (tag === "BUTTON" || tag === "A" || tag === "INPUT" || tag === "TEXTAREA") return;
-    focusTrap();
-  }, true);
 
-  // 真机前台诊断：不管按键能不能映射成动作，先记下有没有事件进到页面。
-  const kbdDiag = { n: 0, focus: "-", event: "无", detail: "先点左下角键盘，再按键" };
-  window.__kbdDiag = kbdDiag;
-
-  function paintKbdDiag() {
-    const active = document.activeElement;
-    kbdDiag.focus = active
-      ? ((active.tagName || "?") + (active.id ? "#" + active.id : ""))
-      : "null";
-    const setText = (id, text) => {
-      const el = document.getElementById(id);
-      if (el) el.textContent = text;
-    };
-    setText("kbd-diag-focus", kbdDiag.focus);
-    setText("kbd-diag-evt", kbdDiag.event);
-    setText("kbd-diag-detail", kbdDiag.detail);
-    setText("kbd-diag-n", String(kbdDiag.n));
-    kbdDiag.arm = kbdArmed ? "已点，请按键盘" : "未点左下角键盘";
-    kbdDiag.xhs = xhsKeyLine();
-    setText("kbd-diag-arm", kbdDiag.arm);
-    setText("kbd-diag-xhs", kbdDiag.xhs);
+  var bridgeSyncTimer = null;
+  function scheduleSyncSlotsToBridge() {
+    if (typeof setTimeout !== "function") return;
+    if (bridgeSyncTimer) clearTimeout(bridgeSyncTimer);
+    bridgeSyncTimer = setTimeout(syncSlotsToBridge, 80);
   }
 
-  function xhsKeyLine() {
-    const tool = window.xhs && window.xhs.miniTool;
-    if (!tool) return "无xhs";
-    const names = Object.keys(tool).filter((k) => typeof tool[k] === "function");
-    const hit = names.filter((n) => /key|input|game|pad|hid|keyboard/i.test(n));
-    if (hit.length) return hit.join(",");
-    return "无键盘接口/" + names.length;
+  function hydrateSlotsFromBridge() {
+    if (typeof window === "undefined" || !window.xhsBridge || typeof localStorage === "undefined") return;
+    if (typeof window.xhsBridge.getItemAsync !== "function") return;
+    var rid = romStorageId();
+    var keys = ["ggemu_slots_" + rid, "ggemu_slot_" + rid + "_1", "ggemu_slot_" + rid + "_2", "ggemu_slot_" + rid + "_3"];
+    keys.forEach(function(k) {
+      try {
+        if (localStorage.getItem(k)) return;
+        window.xhsBridge.getItemAsync(k, function(val) {
+          if (val == null) return;
+          try {
+            if (!localStorage.getItem(k)) {
+              localStorage.setItem(k, typeof val === "string" ? val : JSON.stringify(val));
+            }
+          } catch (_) {}
+        });
+      } catch (_) {}
+    });
   }
 
-  function noteKbd(name, e) {
-    kbdDiag.n += 1;
-    kbdDiag.event = name;
-    const bits = [];
-    if (e) {
-      if (e.key != null && e.key !== "") bits.push("key=" + e.key);
-      if (e.code) bits.push("code=" + e.code);
-      if (e.keyCode != null && e.keyCode !== 0) bits.push("keyCode=" + e.keyCode);
-      if (e.data != null && e.data !== "") bits.push("data=" + e.data);
-      const tgt = e.target;
-      if (tgt && tgt.tagName) bits.push("target=" + tgt.tagName + (tgt.id ? "#" + tgt.id : ""));
+  function decodeBase64ToBinary(b64) {
+    if (!b64) return "";
+    if (typeof b64 === "string" && b64.slice(0, 4) === "NES\x1a") return b64;
+    return typeof atob === "function"
+      ? atob(b64)
+      : Buffer.from(b64, "base64").toString("binary");
+  }
+
+  function renderVideoFrame(buffer) {
+    if (!buffer || !pixelBuf || !offscreenCtx || !imgData) return;
+    for (var i = 0; i < NES_W * NES_H; i++) {
+      pixelBuf[i] = 0xff000000 | buffer[i];
     }
-    kbdDiag.detail = bits.join(" ") || "-";
-    paintKbdDiag();
+    offscreenCtx.putImageData(imgData, 0, 0);
   }
 
-  ["keydown", "keyup", "keypress", "input", "beforeinput", "textInput"].forEach((name) => {
-    window.addEventListener(name, (ev) => noteKbd(name, ev), true);
-  });
-  paintKbdDiag();
-  setInterval(paintKbdDiag, 250);
+  function handleAudioSample(left, right) {
+    audioSamples++;
+    if (isMute) return;
+    var a = Math.abs(left) > Math.abs(right) ? Math.abs(left) : Math.abs(right);
+    if (a > audioPeak) audioPeak = a;
+    if (audioAvailable() > AUDIO_BUF_SIZE - 4096) return;
+    sampleBufL[audioWritePtr] = left;
+    sampleBufR[audioWritePtr] = right;
+    audioWritePtr = (audioWritePtr + 1) & (AUDIO_BUF_SIZE - 1);
+  }
 
-  // 胶囊功能键定义 (对齐用户图 1 标杆：SELECT 与 START)
-  const CAPSULES = [
-    { id: "select", label: "SELECT" },
-    { id: "start", label: "START" }
+  function signedByte(v) {
+    return (v & 0x80) ? v - 256 : v;
+  }
+
+  function applyGuideNotes() {
+    if (!nes || !nes.cpu || !nes.cpu.mem) return;
+    var mem = nes.cpu.mem;
+    if (mem[0x0770] !== 1) return;
+    if (cheatOpts.reserveLives && mem[0x075A] < 8) {
+      mem[0x075A] = 8;
+    }
+    var eng = mem[0x000E];
+    if (cheatOpts.fireFlower && (eng === 7 || eng === 8)) {
+      mem[0x0756] = 2;
+      mem[0x0754] = 0;
+    }
+    if (cheatOpts.blinkGuard && eng === 8) {
+      mem[0x079E] = 8;
+    }
+  }
+
+  function applyLightJump() {
+    if (!nes || !nes.cpu || !nes.cpu.mem) {
+      prevPlayerState = 0;
+      return;
+    }
+    var mem = nes.cpu.mem;
+    var state = mem[0x001D];
+    if (cheatOpts.lightJump && mem[0x0770] === 1 && mem[0x000E] === 8 && state === 1 && prevPlayerState !== 1) {
+      var v = signedByte(mem[0x009F]);
+      if (v < 0 && v > -20) {
+        var nv = Math.round(v * 1.4);
+        if (nv < -14) nv = -14;
+        mem[0x009F] = nv & 0xff;
+      }
+    }
+    prevPlayerState = state;
+  }
+
+  function warmupStartupFrames() {
+    if (!nes) return;
+    for (var i = 0; i < WARMUP_FRAMES; i++) {
+      nes.frame();
+    }
+    audioReadPtr = audioWritePtr;
+  }
+
+  function clearInputs() {
+    for (var k in rawButtons) {
+      if (Object.prototype.hasOwnProperty.call(rawButtons, k)) rawButtons[k] = false;
+    }
+    holdBuffer.start = 0;
+    holdBuffer.select = 0;
+    if (nes && nes.controllers && nes.controllers[1]) {
+      var ctrl = nes.controllers[1];
+      for (var btn in NES_BTN) {
+        if (Object.prototype.hasOwnProperty.call(NES_BTN, btn)) {
+          try { ctrl.buttonUp(NES_BTN[btn]); } catch (_) {}
+        }
+      }
+    }
+  }
+
+  // 精简即时存档：剔除每帧重建缓冲与只读 CHR/PRG 区，使单槽位从 242KB 降至约 19KB
+  function buildCompactSnapshot() {
+    var full = nes.toJSON();
+    if (full && full.ppu) {
+      delete full.ppu.buffer;
+      delete full.ppu.bgbuffer;
+      delete full.ppu.pixrendered;
+      delete full.ppu.vramMirrorTable;
+      delete full.ppu.ptTile;
+    }
+    if (full && full.cpu && Array.isArray(full.cpu.mem) && full.cpu.mem.length > 0x0800) {
+      full.cpu.mem = full.cpu.mem.slice(0, 0x0800);
+    }
+    return full;
+  }
+
+  function expandSnapshot(st) {
+    if (!st || !st.ppu || !st.cpu) return st;
+    var ppu = st.ppu;
+    if (!ppu.buffer) ppu.buffer = new Array(NES_W * NES_H).fill(0);
+    if (!ppu.bgbuffer) ppu.bgbuffer = new Array(NES_W * NES_H).fill(0);
+    if (!ppu.pixrendered) ppu.pixrendered = new Array(NES_W * NES_H).fill(0);
+    if (!ppu.vramMirrorTable && nes.ppu && nes.ppu.vramMirrorTable) {
+      ppu.vramMirrorTable = Array.from(nes.ppu.vramMirrorTable);
+    }
+    if (!ppu.ptTile && nes.ppu && nes.ppu.ptTile) {
+      ppu.ptTile = nes.ppu.ptTile.map(function(t) { return t.toJSON(); });
+    }
+    if (Array.isArray(st.cpu.mem) && st.cpu.mem.length < 65536 && nes.cpu && nes.cpu.mem) {
+      var fullMem = Array.from(nes.cpu.mem);
+      for (var i = 0; i < st.cpu.mem.length; i++) {
+        fullMem[i] = st.cpu.mem[i];
+      }
+      st.cpu.mem = fullMem;
+    }
+    return st;
+  }
+
+  var CAPSULES = [
+    { id: "select", label: "选择" },
+    { id: "start", label: "开始" }
   ];
 
-  // 动作键定义 (对齐用户图 1 标杆：倾斜大双键 A 与 B)
-  const ACTIONS = [
+  var ACTIONS = [
     { id: "a", label: "A", key: "A" },
     { id: "b", label: "B", key: "B" }
   ];
 
-  window.GGEMU_CORE = {
+  var lastTime = 0;
+  var accumulator = 0;
+  var fpsFrames = 0;
+  var lastFpsTime = 0;
+
+  var core = {
     id: "mario-nes",
     name: "超级马里奥兄弟",
-    ensureFocus: ensureFocus,
     pad: {
       stick: false,
       layout: "two-button",
+      layoutConfig: {
+        screenInset: 20,
+        bezelInset: 10,
+        bezelAbove: 46,
+        band: 44,
+        topPad: 14
+      },
       actions: ACTIONS,
       geom: { rf: 0.75, dd: 1.5, hit: 12 },
       capsules: CAPSULES
@@ -376,16 +454,26 @@
     },
 
     source: function() {
+      ensureCanvas();
       return offscreenCanvas;
+    },
+
+    ensureFocus: function() {
+      if (typeof window !== "undefined" && typeof window.focus === "function") {
+        try { window.focus(); } catch (_) {}
+      }
     },
 
     boot: function(romBase64, host) {
       try {
-        initAudioContext();
-        if (!window.NES_MODULE || !window.NES_MODULE.default) {
+        ensureCanvas();
+        if (!isMute) activateAudio();
+        var NESClass = (typeof window !== "undefined" && window.NES_MODULE && window.NES_MODULE.default)
+          ? window.NES_MODULE.default
+          : null;
+        if (!NESClass) {
           throw new Error("JSNES 内核未就绪 (NES_MODULE missing)");
         }
-        const NESClass = window.NES_MODULE.default;
 
         nes = new NESClass({
           onFrame: renderVideoFrame,
@@ -393,24 +481,18 @@
           sampleRate: 44100
         });
 
-        const rawBin = atob(romBase64 || window.MARIO_ROM_BASE64 || window.ROM_DATA || "");
-        if (!rawBin || rawBin.length < 1000) {
+        var romStr = (typeof romBase64 === "string" && romBase64)
+          ? romBase64
+          : (typeof window !== "undefined" ? (window.MARIO_ROM_BASE64 || window.ROM_DATA || "") : "");
+        cachedBinaryRom = decodeBase64ToBinary(romStr);
+        if (!cachedBinaryRom || cachedBinaryRom.length < 1000) {
           throw new Error("ROM 数据异常或缺失");
         }
 
-        nes.loadROM(rawBin);
+        nes.loadROM(cachedBinaryRom);
         isBooted = true;
-
-        // 预热步进 70 帧跳过淡入黑屏，直接就绪主菜单
-        try {
-          for (let f = 0; f < 70; f++) {
-            nes.frame();
-          }
-        } catch (e) {
-          console.warn("Pre-render frame warn:", e);
-        }
-        // 预热帧已经把开场采样写进缓冲。从当前写指针开播，避免一开声先放一段过期采样。
-        audioReadPtr = audioWritePtr;
+        warmupStartupFrames();
+        hydrateSlotsFromBridge();
 
         if (host && typeof host.onReady === "function") {
           host.onReady();
@@ -418,62 +500,73 @@
       } catch (err) {
         console.error("Mario boot failed:", err);
         if (host && typeof host.toast === "function") {
-          host.toast("游戏启动失败：" + err.message);
+          host.toast("游戏启动失败：" + (err && err.message ? err.message : err));
         }
       }
     },
 
+    reset: function() {
+      try {
+        if (!nes || !cachedBinaryRom) return;
+        nes.loadROM(cachedBinaryRom);
+        lastTime = 0;
+        accumulator = 0;
+        prevPlayerState = 0;
+        clearInputs();
+        clearAudioRing();
+        warmupStartupFrames();
+        applyGuideNotes();
+        if (!isMute) activateAudio();
+      } catch (err) {
+        console.error("复位异常:", err);
+      }
+    },
+
     tick: function() {
-      if (!isBooted || isPaused) return;
-      const isHeadless = navigator.webdriver || !window.chrome || /HeadlessChrome/.test(navigator.userAgent);
-      if (document.hidden && !isHeadless) {
+      if (!isBooted || isPaused || !nes) return;
+      var isHeadless = typeof navigator !== "undefined" &&
+        (navigator.webdriver || (typeof window !== "undefined" && !window.chrome) || /HeadlessChrome/.test(navigator.userAgent || ""));
+      if (typeof document !== "undefined" && document.hidden && !isHeadless) {
         lastTime = 0;
         accumulator = 0;
         return;
       }
 
-      const now = performance.now();
+      var now = (typeof performance !== "undefined") ? performance.now() : Date.now();
       if (!lastTime) {
         lastTime = now;
         lastFpsTime = now;
         return;
       }
 
-      const dt = Math.min(now - lastTime, 250) * speedMultiplier;
+      var dt = Math.min(now - lastTime, 250) * speedMultiplier;
       lastTime = now;
       accumulator += dt;
-
       turboTick++;
 
-      if (nes) {
-        const setBtn = (btnIndex, isDown) => {
-          if (isDown) {
-            nes.buttonDown(1, btnIndex);
-          } else {
-            nes.buttonUp(1, btnIndex);
-          }
-        };
+      var ctrl = nes.controllers[1];
+      var setBtn = function(btnIndex, isDown) {
+        if (isDown) ctrl.buttonDown(btnIndex);
+        else ctrl.buttonUp(btnIndex);
+      };
 
-        // D-Pad
-        setBtn(NES_BTN.up, rawButtons.up);
-        setBtn(NES_BTN.down, rawButtons.down);
-        setBtn(NES_BTN.left, rawButtons.left);
-        setBtn(NES_BTN.right, rawButtons.right);
+      setBtn(NES_BTN.up, rawButtons.up);
+      setBtn(NES_BTN.down, rawButtons.down);
+      setBtn(NES_BTN.left, rawButtons.left);
+      setBtn(NES_BTN.right, rawButtons.right);
 
-        // Select & Start (带 12 帧脉冲防漏缓冲)
-        const isSel = rawButtons.select || (holdBuffer.select > 0);
-        const isSt = rawButtons.start || (holdBuffer.start > 0);
-        if (holdBuffer.select > 0) holdBuffer.select--;
-        if (holdBuffer.start > 0) holdBuffer.start--;
-        setBtn(NES_BTN.select, isSel);
-        setBtn(NES_BTN.start, isSt);
+      var isSel = rawButtons.select || (holdBuffer.select > 0);
+      var isSt = rawButtons.start || (holdBuffer.start > 0);
+      if (holdBuffer.select > 0) holdBuffer.select--;
+      if (holdBuffer.start > 0) holdBuffer.start--;
+      setBtn(NES_BTN.select, isSel);
+      setBtn(NES_BTN.start, isSt);
 
-        setBtn(NES_BTN.a, rawButtons.a || rawButtons.dash_jump || (rawButtons.ta && (turboTick % 4 < 2)));
-        setBtn(NES_BTN.b, rawButtons.b || rawButtons.dash_jump);
-      }
+      setBtn(NES_BTN.a, rawButtons.a);
+      setBtn(NES_BTN.b, rawButtons.b);
 
-      let stepCount = 0;
-      const maxSteps = 3 * speedMultiplier;
+      var stepCount = 0;
+      var maxSteps = 4 * speedMultiplier;
       while (accumulator >= FRAME_MS && stepCount < maxSteps) {
         accumulator -= FRAME_MS;
         applyGuideNotes();
@@ -488,23 +581,34 @@
       }
 
       if (now - lastFpsTime >= 1000) {
-        window.__marioFps = Math.round((fpsFrames * 1000) / (now - lastFpsTime));
+        if (typeof window !== "undefined") {
+          window.__marioFps = Math.round((fpsFrames * 1000) / (now - lastFpsTime));
+        }
         fpsFrames = 0;
         lastFpsTime = now;
       }
     },
 
-    setButton: function(btn, pressed) {
-      if (rawButtons.hasOwnProperty(btn)) {
-        rawButtons[btn] = !!pressed;
-        if (pressed && (btn === "start" || btn === "select")) {
-          holdBuffer[btn] = 12;
+    setButton: function(btnId, pressed) {
+      var norm = String(btnId || "").toLowerCase().replace(/^btn-/, "");
+      if (norm === "x") norm = "a";
+      if (norm === "y") norm = "b";
+      var val = !!pressed;
+      if (Object.prototype.hasOwnProperty.call(rawButtons, norm)) {
+        rawButtons[norm] = val;
+        if (val && (norm === "start" || norm === "select")) {
+          holdBuffer[norm] = 8;
         }
       }
+      if (val && !isMute) activateAudio();
     },
 
     setPaused: function(paused) {
       isPaused = !!paused;
+      if (isPaused) {
+        lastTime = 0;
+        accumulator = 0;
+      }
     },
 
     isPaused: function() {
@@ -512,12 +616,32 @@
     },
 
     setSpeed: function(mul) {
-      speedMultiplier = mul || 1;
+      speedMultiplier = Math.max(1, Math.min(mul || 1, 5));
+    },
+
+    setSpeedMultiplier: function(mul) {
+      this.setSpeed(mul);
     },
 
     getSpeed: function() {
       return speedMultiplier;
     },
+
+    setMuted: function(muted) {
+      isMute = !!muted;
+      if (masterGain) masterGain.gain.value = isMute ? 0 : 1;
+      if (isMute) {
+        clearAudioRing();
+      } else {
+        activateAudio();
+      }
+      return isMute;
+    },
+
+    setMute: function(muted) { return this.setMuted(muted); },
+    isMuted: function() { return isMute; },
+    isMute: function() { return isMute; },
+    toggleMute: function() { return this.setMuted(!isMute); },
 
     saveState: function() {
       if (!nes) throw new Error("游戏未运行");
@@ -527,246 +651,151 @@
     loadState: function(state) {
       if (!nes) throw new Error("游戏未运行");
       if (!state) throw new Error("存档格式不兼容");
-      nes.fromJSON(state);
+      nes.fromJSON(expandSnapshot(state));
     },
 
     exportState: function() {
       if (!nes) throw new Error("游戏未运行");
+      scheduleSyncSlotsToBridge();
       return JSON.stringify({
-        v: 1,
+        v: 2,
         sys: "mario-nes",
         t: Date.now(),
-        state: nes.toJSON()
+        state: buildCompactSnapshot()
       });
     },
 
     importState: function(stateStr) {
       if (!nes) throw new Error("游戏未运行");
-      const obj = JSON.parse(stateStr);
-      if (obj.sys !== "mario-nes" || !obj.state) {
+      var raw = stateStr;
+      if (typeof stateStr === "string" && typeof window !== "undefined" && window.LZString && typeof window.LZString.decompressFromBase64 === "function") {
+        if (stateStr.charAt(0) !== "{") {
+          try {
+            var dec = window.LZString.decompressFromBase64(stateStr);
+            if (dec) raw = dec;
+          } catch (_) {}
+        }
+      }
+      var obj = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (!obj || obj.sys !== "mario-nes" || !obj.state) {
         throw new Error("存档格式不兼容");
       }
-      nes.fromJSON(obj.state);
+      nes.fromJSON(expandSnapshot(obj.state));
+      lastTime = 0;
+      accumulator = 0;
+      clearInputs();
+      clearAudioRing();
       prevPlayerState = nes.cpu && nes.cpu.mem ? nes.cpu.mem[0x001D] : 0;
+      applyGuideNotes();
+      if (!isMute) activateAudio();
+      return true;
     },
 
-    activateAudio: initAudioContext,
+    activateAudio: activateAudio,
+    resumeAudio: activateAudio,
 
-    connectRecordingAudio: function() {
-      if (!audioCtx || !audioScriptNode || typeof audioCtx.createMediaStreamDestination !== "function") {
+    connectRecordingAudio: function(destNode) {
+      activateAudio();
+      if (!audioCtx) return null;
+      if (audioCtx.state === "suspended" || audioCtx.state === "interrupted") {
+        audioCtx.resume().catch(function() {});
+      }
+      if (!audioScriptNode) {
+        try {
+          masterGain = audioCtx.createGain();
+          masterGain.gain.value = isMute ? 0 : 1;
+          masterGain.connect(audioCtx.destination);
+          audioScriptNode = audioCtx.createScriptProcessor(2048, 0, 2);
+          audioScriptNode.onaudioprocess = onAudioProcess;
+          audioScriptNode.connect(masterGain);
+          audioReadPtr = audioWritePtr;
+        } catch (e) {
+          console.warn("createScriptProcessor fail:", e);
+        }
+      }
+      if (destNode) {
+        recDestNode = destNode;
+        if (audioScriptNode) {
+          try { audioScriptNode.connect(destNode); } catch (_) {}
+        }
+        return null;
+      }
+      if (!audioScriptNode || typeof audioCtx.createMediaStreamDestination !== "function") {
         return null;
       }
       try {
-        const dest = audioCtx.createMediaStreamDestination();
-        audioScriptNode.connect(dest);
-        const tracks = dest.stream.getAudioTracks();
-        return tracks.length ? tracks[0] : null;
-      } catch (_) {
+        if (!core._recDest) {
+          core._recDest = audioCtx.createMediaStreamDestination();
+          audioScriptNode.connect(core._recDest);
+        }
+        var tracks = core._recDest.stream.getAudioTracks();
+        return tracks && tracks.length ? tracks[0] : null;
+      } catch (err) {
+        console.error("接入录制音轨失败:", err);
         return null;
       }
     },
 
-    reset: function() {
-      if (nes) {
-        nes.reloadROM();
-      }
+    getAudioNode: function() {
+      return this.connectRecordingAudio();
     },
 
     getCheats: function() {
       return [
-        { id: "fireFlower", name: "终极状态 (火焰花)", desc: "登场即为火焰花射击形态", active: !!fireFlower },
-        { id: "starGuard", name: "无敌星光 (免扣血)", desc: "受创免扣生命，无惧碰撞障碍", active: !!starGuard },
-        { id: "lightJump", name: "轻盈大弹跳", desc: "按住 A 键保持轻盈大跳跃", active: !!lightJump }
+        { id: "fireFlower", name: "火焰花形态", desc: "保持火焰装束形态，按 B 键可抛射火球", active: !!cheatOpts.fireFlower },
+        { id: "blinkGuard", name: "闪烁护体缓冲", desc: "保持受创后闪烁保护状态，碰触小怪不掉装束", active: !!cheatOpts.blinkGuard },
+        { id: "reserveLives", name: "蘑菇备用次数", desc: "保持充足后备挑战机会，掉落深坑也可续跑", active: !!cheatOpts.reserveLives },
+        { id: "lightJump", name: "轻盈大弹跳", desc: "长按 A 键触发高弹跳弧线，轻松跨越大深坑", active: !!cheatOpts.lightJump }
       ];
     },
 
     setCheat: function(id, active) {
-      if (id === "fireFlower") fireFlower = !!active;
-      if (id === "starGuard") starGuard = !!active;
-      if (id === "lightJump") lightJump = !!active;
-      if (active) applyGuideNotes();
-    },
-
-    resumeAudio: function() {
-      initAudioContext();
+      var key = id === "starGuard" ? "blinkGuard" : id;
+      if (!Object.prototype.hasOwnProperty.call(cheatOpts, key)) return;
+      cheatOpts[key] = !!active;
+      if (cheatOpts[key]) {
+        applyGuideNotes();
+      } else if (nes && nes.cpu && nes.cpu.mem) {
+        if (key === "blinkGuard") {
+          nes.cpu.mem[0x079E] = 0;
+        }
+        if (key === "reserveLives" && nes.cpu.mem[0x075A] > 3) {
+          nes.cpu.mem[0x075A] = 2;
+        }
+      }
     }
   };
 
-  let lastTime = 0;
-  let accumulator = 0;
-  let fpsFrames = 0;
-  let lastFpsTime = 0;
-
-  function signedByte(v) {
-    return (v & 0x80) ? v - 256 : v;
-  }
-
-  function applyGuideNotes() {
-    if (!nes || !nes.cpu || !nes.cpu.mem) return;
-    const mem = nes.cpu.mem;
-    if (mem[0x0770] !== 1) return;
-    if (starGuard && mem[0x075A] < 9) mem[0x075A] = 9;
-    const eng = mem[0x000E];
-    if (fireFlower && (eng === 7 || eng === 8)) {
-      mem[0x0756] = 2;
-      mem[0x0754] = 0;
-    }
-  }
-
-  function applyLightJump() {
-    if (!nes || !nes.cpu || !nes.cpu.mem) {
-      prevPlayerState = 0;
-      return;
-    }
-    const mem = nes.cpu.mem;
-    const state = mem[0x001D];
-    if (lightJump && mem[0x0770] === 1 && mem[0x000E] === 8 && state === 1 && prevPlayerState !== 1) {
-      const v = signedByte(mem[0x009F]);
-      if (v < 0 && v > -20) {
-        let nv = Math.round(v * 1.4);
-        if (nv < -14) nv = -14;
-        mem[0x009F] = nv & 0xff;
+  if (typeof window !== "undefined") {
+    window.GGEMU_CORE = core;
+    window.__marioDebug = {
+      nes: function() { return nes; },
+      diag: function() {
+        var mem = nes && nes.cpu && nes.cpu.mem;
+        if (!mem) return null;
+        var ys = mem[0x009F];
+        return {
+          mode: mem[0x0770],
+          eng: mem[0x000E],
+          state: mem[0x001D],
+          size: mem[0x0754],
+          power: mem[0x0756],
+          lives: mem[0x075A],
+          blink: mem[0x079E],
+          y: mem[0x00CE],
+          ys: (ys & 0x80) ? ys - 256 : ys,
+          fire: mem[0x0024],
+          audio: audioCtx ? audioCtx.state : "none",
+          audioRate: audioCtx ? audioCtx.sampleRate : 0,
+          audioNode: !!audioScriptNode,
+          audioCallbacks: audioCallbacks,
+          audioSamples: audioSamples,
+          audioPeak: Math.round(audioPeak * 1000) / 1000
+        };
       }
-    }
-    prevPlayerState = state;
+    };
   }
-
-  function renderVideoFrame(buffer) {
-    for (let i = 0; i < NES_W * NES_H; i++) {
-      pixelBuf[i] = 0xff000000 | buffer[i];
-    }
-    offscreenCtx.putImageData(imgData, 0, 0);
-  }
-
-  function handleAudioSample(left, right) {
-    audioSamples++;
-    const a = Math.abs(left) > Math.abs(right) ? Math.abs(left) : Math.abs(right);
-    if (a > audioPeak) audioPeak = a;
-    // 快写满就丢新采样，避免写指针套圈盖掉正在播的声音。
-    if (audioAvailable() > AUDIO_BUF_SIZE - 4096) return;
-    sampleBufL[audioWritePtr] = left;
-    sampleBufR[audioWritePtr] = right;
-    audioWritePtr = (audioWritePtr + 1) & (AUDIO_BUF_SIZE - 1);
-  }
-
-  window.__marioDebug = {
-    nes: function() { return nes; },
-    diag: function() {
-      const mem = nes && nes.cpu && nes.cpu.mem;
-      if (!mem) return null;
-      const ys = mem[0x009F];
-      return {
-        mode: mem[0x0770],
-        eng: mem[0x000E],
-        state: mem[0x001D],
-        size: mem[0x0754],
-        power: mem[0x0756],
-        lives: mem[0x075A],
-        y: mem[0x00CE],
-        ys: (ys & 0x80) ? ys - 256 : ys,
-        fire: mem[0x0024],
-        audio: audioCtx ? audioCtx.state : "none",
-        audioRate: audioCtx ? audioCtx.sampleRate : 0,
-        audioNode: !!audioScriptNode,
-        audioCallbacks: audioCallbacks,
-        audioSamples: audioSamples,
-        audioPeak: Math.round(audioPeak * 1000) / 1000
-      };
-    }
-  };
-
-  function toast(msg) {
-    var t = document.getElementById("toast");
-    if (!t) return;
-    t.textContent = msg;
-    t.className = "toast show";
-    setTimeout(function () { t.className = "toast"; }, 1800);
-  }
-
-  function followStatus(res) {
-    if (!res) return -1;
-    if (typeof res.follow_status === "number") return res.follow_status;
-    if (res.data && typeof res.data.follow_status === "number") return res.data.follow_status;
-    return -1;
-  }
-
-  function setGuideNotes(on) {
-    starGuard = !!on;
-    fireFlower = !!on;
-    lightJump = !!on;
-    if (on) applyGuideNotes();
-  }
-
-  function bindGuide() {
-    var modal = document.getElementById("guide-modal");
-    var openBtn = document.getElementById("btn-guide");
-    var closeBtn = document.getElementById("guide-close");
-    var follow = document.getElementById("btn-guide-on");
-    var offBtn = document.getElementById("btn-guide-off");
-    if (!openBtn || !modal) return;
-    function openModal(ev) {
-      if (ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-      }
-      modal.style.display = "flex";
-    }
-    openBtn.addEventListener("click", openModal);
-    openBtn.addEventListener("touchend", openModal);
-    if (closeBtn) {
-      closeBtn.addEventListener("click", function (ev) {
-        if (ev) ev.stopPropagation();
-        modal.style.display = "none";
-      });
-    }
-    modal.addEventListener("click", function (ev) {
-      if (ev.target === modal) modal.style.display = "none";
-    });
-    if (offBtn) {
-      offBtn.addEventListener("click", function (ev) {
-        if (ev) ev.stopPropagation();
-        setGuideNotes(false);
-        toast("已回到原版走法");
-        modal.style.display = "none";
-      });
-    }
-    if (!follow) return;
-    var followStarted = false;
-    function onFollow(ev) {
-      if (ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-      }
-      if (followStarted) return;
-      followStarted = true;
-      var mt = window.xhs && window.xhs.miniTool;
-      var settled = false;
-      function grant() {
-        if (settled) return;
-        settled = true;
-        setGuideNotes(true);
-        toast("笔记走法已打开");
-        modal.style.display = "none";
-        followStarted = false;
-      }
-      // 免费直接放行，欢迎点击右上角「···」关注 Alex 游戏百宝箱
-      grant();
-    }
-    follow.addEventListener("click", onFollow);
-    follow.addEventListener("touchend", onFollow);
-  }
-
-  bindGuide();
-})();
-/* V21_MUTE_SHIM */
-(function () {
-  var c = (typeof window !== 'undefined' && window.GGEMU_CORE) || (typeof module !== 'undefined' && module.exports);
-  if (!c) return;
-  if (typeof c.setMute !== 'function') {
-    c._v21Muted = false;
-    c.setMute = function (m) { c._v21Muted = !!m; return c._v21Muted; };
-    c.setMuted = c.setMute;
-    c.isMuted = function () { return !!c._v21Muted; };
-    c.isMute = c.isMuted;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = core;
   }
 })();

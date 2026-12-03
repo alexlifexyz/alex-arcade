@@ -24,6 +24,8 @@ def platform_of(tool_id):
         return "NeoGeo 街机"
     if tool_id.endswith("-cps1") or tool_id.startswith("klkd"):
         return "CPS1 街机"
+    if tool_id.endswith("-arcade"):
+        return "SNK 街机"
     if tool_id.endswith("-ngpc"):
         return "NGPC"
     if tool_id.endswith("-gba"):
@@ -58,6 +60,15 @@ def read_title(tool_dir, tool_id):
             m = re.search(key + r"\s*:\s*['\"]([^'\"]+)['\"]", text)
             if m:
                 return m.group(1).strip()
+    sj = os.path.join(tool_dir, "submit.json")
+    if os.path.exists(sj):
+        try:
+            with open(sj, encoding="utf-8", errors="ignore") as f:
+                app_name = json.load(f).get("appName", "").strip()
+            if app_name:
+                return app_name
+        except Exception:
+            pass
     with open(os.path.join(tool_dir, "index.html"), encoding="utf-8", errors="ignore") as f:
         text = f.read()
     m = re.search(r"<title>([^<]+)</title>", text)

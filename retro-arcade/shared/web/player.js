@@ -57,6 +57,7 @@
   var tracker = null;
   var gamepad = null;
   var fullRafId = null;
+  var deckGamepadTimer = null;
   var frameDraws = 0;
   var pollTicks = 0;
   var fastOn = false;
@@ -77,7 +78,19 @@
   }
   function modeName(m) { return m === 'full' ? '全屏' : m === 'virtual' ? '触控手柄' : '掌机'; }
   function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = cls || ''; }
-  function toast(msg) { if (notice) notice.textContent = msg; }
+  var toastTimer = null;
+  var webToastEl = null;
+  function toast(msg, type) {
+    if (notice) notice.textContent = msg;
+    if (!webToastEl) webToastEl = document.getElementById('web-toast');
+    if (!webToastEl) return;
+    webToastEl.textContent = msg;
+    webToastEl.className = 'web-toast show' + (type ? ' ' + type : '');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      if (webToastEl) webToastEl.classList.remove('show');
+    }, 2800);
+  }
   function fail(reason) {
     document.documentElement.setAttribute('data-bridge', 'error');
     setStatus('bridge-error', 'error');
@@ -260,7 +273,24 @@
       addDiag('full-draw-started  纯画面 rAF 已开始绘制（帧推进仍由 iframe 内 shell.js 负责）');
     }
   }
+  function stopDeckGamepadLoop() {
+    if (deckGamepadTimer != null) {
+      window.clearInterval(deckGamepadTimer);
+      deckGamepadTimer = null;
+    }
+  }
+  function startDeckGamepadLoop() {
+    stopDeckGamepadLoop();
+    if (!gamepad) return;
+    deckGamepadTimer = window.setInterval(function () {
+      if (!gamepad || mode !== 'deck') return;
+      var s = gamepad.poll();
+      if (s && s.active > 0) ensureAudioActive();
+      if (++pollTicks % 30 === 0) updateGamepadStatus();
+    }, 16);
+  }
   function startFullLoop() {
+    stopDeckGamepadLoop();
     if (fullRafId != null) window.cancelAnimationFrame(fullRafId);
     fullRafId = null;
     drawFrame();
@@ -329,42 +359,411 @@
   }
 
   // 7. 手柄
+  var gamepadAssignBtn = document.getElementById('gamepad-assign-btn');
   function updateGamepadStatus() {
     if (!gamepad || !gamepadStatus) return;
     var s = gamepad.status();
     gamepadStatus.textContent = s.connected
       ? '已连接 ' + (s.summary || (s.id + '（' + s.active + ' 键按住）'))
       : (s.secure ? '未检测到手柄，按一下手柄任意键唤醒' : '需要 HTTPS 或 localhost 才能用手柄');
+    if (gamepadAssignBtn) {
+      if (s.count >= 2) {
+        gamepadAssignBtn.style.display = 'inline-flex';
+        gamepadAssignBtn.textContent = s.swapPlayers ? '已互换 2P/1P（点此还原）' : '互换 1P / 2P 手柄';
+      } else if (s.count === 1 && game && game.multiplayer) {
+        gamepadAssignBtn.style.display = 'inline-flex';
+        gamepadAssignBtn.textContent = s.singleTarget === 2 ? '当前控 2P（点此切回 1P）' : '切此手柄为 2P（键盘控 1P）';
+      } else {
+        gamepadAssignBtn.style.display = 'none';
+      }
+    }
   }
+  if (gamepadAssignBtn) {
+    gamepadAssignBtn.addEventListener('click', function () {
+      if (!gamepad) return;
+      var s = gamepad.status();
+      if (s.count >= 2 && typeof gamepad.setSwap === 'function') {
+        gamepad.setSwap(!s.swapPlayers);
+        toast(!s.swapPlayers ? '已互换 1P / 2P 手柄' : '已恢复默认 1P / 2P 手柄顺序', 'success');
+      } else if (s.count === 1 && typeof gamepad.setSingleTarget === 'function') {
+        var next = s.singleTarget === 2 ? 1 : 2;
+        gamepad.setSingleTarget(next);
+        toast(next === 2 ? '当前手柄已分配给 2P，键盘控制 1P' : '当前手柄已切回 1P', 'success');
+      }
+      gamepad.poll();
+      updateGamepadStatus();
+    });
+  }
+  window.addEventListener('gamepadconnected', function () {
+    if (gamepad) { gamepad.poll(); updateGamepadStatus(); }
+  });
+  window.addEventListener('gamepaddisconnected', function () {
+    if (gamepad) { gamepad.poll(); updateGamepadStatus(); }
+  });
 
-  // 8. 细条工具
+  // 8. 细条工具与存档管理体系
+  var SaveManager = (function () {
+    var SLOTS = [
+      { id: 'quick', name: '快速存档', shortcut: 'F5 / F8' },
+      { id: 'slot1', name: '存档槽位 1', shortcut: '' },
+      { id: 'slot2', name: '存档槽位 2', shortcut: '' },
+      { id: 'slot3', name: '存档槽位 3', shortcut: '' }
+    ];
+
+    function getStorageKey(gid, slotId) {
+      return 'webplayer_save_' + gid + '_' + slotId;
+    }
+
+    function getMetaKey(gid) {
+      return 'webplayer_meta_' + gid;
+    }
+
+    function loadMeta(gid) {
+      try {
+        var str = localStorage.getItem(getMetaKey(gid));
+        return str ? JSON.parse(str) : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function saveMeta(gid, meta) {
+      try {
+        localStorage.setItem(getMetaKey(gid), JSON.stringify(meta));
+      } catch (_) {}
+    }
+
+    function formatTime(ts) {
+      if (!ts) return '未存档（空槽位）';
+      var d = new Date(ts);
+      var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+        pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    }
+
+    function saveToSlot(slotId, quiet) {
+      if (!coreRef || typeof coreRef.exportState !== 'function') {
+        toast('该游戏不支持存档', 'error');
+        return false;
+      }
+      var gid = game ? game.id : 'default';
+      try {
+        var raw = coreRef.exportState();
+        if (!raw) {
+          toast('存档数据为空，保存失败', 'error');
+          return false;
+        }
+        var nowTs = Date.now();
+        localStorage.setItem(getStorageKey(gid, slotId), raw);
+        if (slotId === 'quick' || slotId === 'slot1') {
+          localStorage.setItem('webplayer_save_' + gid, raw);
+        }
+        var meta = loadMeta(gid);
+        meta[slotId] = { time: nowTs, size: raw.length };
+        saveMeta(gid, meta);
+
+        var slotInfo = SLOTS.find(function (s) { return s.id === slotId; }) || { name: slotId };
+        if (!quiet) toast('已成功保存至【' + slotInfo.name + '】', 'success');
+        renderSlots();
+        return true;
+      } catch (err) {
+        toast('存档失败: ' + err.message, 'error');
+        return false;
+      }
+    }
+
+    function loadFromSlot(slotId, quiet) {
+      if (!coreRef || typeof coreRef.importState !== 'function') {
+        toast('该游戏不支持读档', 'error');
+        return false;
+      }
+      var gid = game ? game.id : 'default';
+      try {
+        var raw = localStorage.getItem(getStorageKey(gid, slotId));
+        if (!raw && (slotId === 'quick' || slotId === 'slot1')) {
+          raw = localStorage.getItem('webplayer_save_' + gid);
+        }
+        if (!raw) {
+          toast('该槽位暂无存档', 'error');
+          return false;
+        }
+        coreRef.importState(raw);
+        ensureAudioActive();
+        var slotInfo = SLOTS.find(function (s) { return s.id === slotId; }) || { name: slotId };
+        if (!quiet) toast('已成功读取【' + slotInfo.name + '】进度！', 'success');
+        return true;
+      } catch (err) {
+        toast('读档失败: ' + err.message, 'error');
+        return false;
+      }
+    }
+
+    function deleteSlot(slotId) {
+      var gid = game ? game.id : 'default';
+      try {
+        localStorage.removeItem(getStorageKey(gid, slotId));
+        var meta = loadMeta(gid);
+        delete meta[slotId];
+        saveMeta(gid, meta);
+        var slotInfo = SLOTS.find(function (s) { return s.id === slotId; }) || { name: slotId };
+        toast('已清空【' + slotInfo.name + '】', 'success');
+        renderSlots();
+      } catch (err) {
+        toast('删除失败: ' + err.message, 'error');
+      }
+    }
+
+    function exportBackup() {
+      var gid = game ? game.id : 'default';
+      var meta = loadMeta(gid);
+      var exportObj = {
+        app: 'alex-game-box',
+        version: 1,
+        gameId: gid,
+        gameTitle: game ? game.title : gid,
+        platform: game ? game.platform : '',
+        exportTime: Date.now(),
+        slots: {}
+      };
+      var count = 0;
+      for (var i = 0; i < SLOTS.length; i++) {
+        var sid = SLOTS[i].id;
+        var data = localStorage.getItem(getStorageKey(gid, sid));
+        if (!data && (sid === 'quick' || sid === 'slot1')) {
+          data = localStorage.getItem('webplayer_save_' + gid);
+        }
+        if (data) {
+          exportObj.slots[sid] = {
+            data: data,
+            time: (meta[sid] && meta[sid].time) || Date.now()
+          };
+          count++;
+        }
+      }
+      if (count === 0) {
+        return toast('当前游戏没有任何存档可导出', 'error');
+      }
+      var blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = gid + '_saves_' + Date.now() + '.sav';
+      a.click();
+      toast('已成功导出 ' + count + ' 个存档文件', 'success');
+    }
+
+    function importBackup(file) {
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          var text = e.target.result;
+          var gid = game ? game.id : 'default';
+          var meta = loadMeta(gid);
+          var importedCount = 0;
+          try {
+            var obj = JSON.parse(text);
+            if (obj && obj.slots && typeof obj.slots === 'object') {
+              for (var sid in obj.slots) {
+                var sdata = obj.slots[sid];
+                if (sdata && sdata.data) {
+                  localStorage.setItem(getStorageKey(gid, sid), sdata.data);
+                  meta[sid] = { time: sdata.time || Date.now(), size: sdata.data.length };
+                  importedCount++;
+                }
+              }
+              saveMeta(gid, meta);
+              renderSlots();
+              toast('成功恢复 ' + importedCount + ' 个存档槽位！', 'success');
+              if (obj.slots.quick) loadFromSlot('quick', true);
+              else if (obj.slots.slot1) loadFromSlot('slot1', true);
+              return;
+            }
+          } catch (_) {}
+
+          localStorage.setItem(getStorageKey(gid, 'slot1'), text.trim());
+          meta['slot1'] = { time: Date.now(), size: text.length };
+          saveMeta(gid, meta);
+          renderSlots();
+          if (coreRef && typeof coreRef.importState === 'function') {
+            coreRef.importState(text.trim());
+            ensureAudioActive();
+          }
+          toast('成功导入单文件存档并载入游戏！', 'success');
+        } catch (err) {
+          toast('导入失败：文件格式不正确', 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function renderSlots() {
+      var container = document.getElementById('save-slots');
+      if (!container) return;
+      var gid = game ? game.id : 'default';
+      var meta = loadMeta(gid);
+      container.innerHTML = '';
+
+      SLOTS.forEach(function (slot) {
+        var sid = slot.id;
+        var hasData = !!localStorage.getItem(getStorageKey(gid, sid));
+        if (!hasData && (sid === 'quick' || sid === 'slot1')) {
+          hasData = !!localStorage.getItem('webplayer_save_' + gid);
+        }
+        var m = meta[sid];
+        var timeStr = hasData ? formatTime(m ? m.time : null) : '未存档（空槽位）';
+
+        var card = document.createElement('div');
+        card.className = 'save-slot-card' + (hasData ? ' has-data' : '');
+
+        var info = document.createElement('div');
+        info.className = 'slot-info';
+
+        var head = document.createElement('div');
+        head.className = 'slot-head';
+        var nameSpan = document.createElement('span');
+        nameSpan.className = 'slot-name';
+        nameSpan.textContent = slot.name + (slot.shortcut ? ' (' + slot.shortcut + ')' : '');
+        var badge = document.createElement('span');
+        badge.className = 'slot-badge ' + (hasData ? 'has-data' : 'empty');
+        badge.textContent = hasData ? '已存' : '空槽';
+        head.appendChild(nameSpan);
+        head.appendChild(badge);
+
+        var metaDiv = document.createElement('div');
+        metaDiv.className = 'slot-meta';
+        metaDiv.textContent = timeStr;
+
+        info.appendChild(head);
+        info.appendChild(metaDiv);
+
+        var actions = document.createElement('div');
+        actions.className = 'slot-actions';
+
+        var saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'slot-btn save';
+        saveBtn.textContent = hasData ? '覆盖' : '保存';
+        saveBtn.addEventListener('click', function () {
+          saveToSlot(sid);
+        });
+
+        var loadBtn = document.createElement('button');
+        loadBtn.type = 'button';
+        loadBtn.className = 'slot-btn load';
+        loadBtn.textContent = '读取';
+        loadBtn.disabled = !hasData;
+        loadBtn.addEventListener('click', function () {
+          loadFromSlot(sid);
+        });
+
+        var delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'slot-btn delete';
+        delBtn.textContent = '清除';
+        delBtn.disabled = !hasData;
+        delBtn.addEventListener('click', function () {
+          deleteSlot(sid);
+        });
+
+        actions.appendChild(saveBtn);
+        actions.appendChild(loadBtn);
+        actions.appendChild(delBtn);
+
+        card.appendChild(info);
+        card.appendChild(actions);
+        container.appendChild(card);
+      });
+    }
+
+    function openModal() {
+      var modal = document.getElementById('save-modal');
+      var titleEl = document.getElementById('save-modal-title');
+      if (titleEl && game) {
+        titleEl.textContent = game.title + ' · 存档中心';
+      }
+      renderSlots();
+      if (modal) modal.classList.add('show');
+    }
+
+    function closeModal() {
+      var modal = document.getElementById('save-modal');
+      if (modal) modal.classList.remove('show');
+    }
+
+    var initialized = false;
+    function init() {
+      if (initialized) return;
+      initialized = true;
+
+      var btnManager = document.getElementById('btn-save-manager');
+      if (btnManager) btnManager.addEventListener('click', openModal);
+
+      var btnClose = document.getElementById('btn-close-save-modal');
+      if (btnClose) btnClose.addEventListener('click', closeModal);
+
+      var modal = document.getElementById('save-modal');
+      if (modal) {
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) closeModal();
+        });
+      }
+
+      var btnExport = document.getElementById('btn-export-save');
+      if (btnExport) btnExport.addEventListener('click', exportBackup);
+
+      var inputImport = document.getElementById('input-import-save');
+      if (inputImport) {
+        inputImport.addEventListener('change', function (e) {
+          var file = e.target.files && e.target.files[0];
+          if (file) {
+            importBackup(file);
+            inputImport.value = '';
+          }
+        });
+      }
+
+      // 全局快捷键 F5 (快速存档), F8 (快速读档), F9 (开关面板)
+      window.addEventListener('keydown', function (e) {
+        if (e.keyCode === 116) { // F5
+          e.preventDefault();
+          saveToSlot('quick');
+        } else if (e.keyCode === 119) { // F8
+          e.preventDefault();
+          loadFromSlot('quick');
+        } else if (e.keyCode === 120) { // F9
+          e.preventDefault();
+          var m = document.getElementById('save-modal');
+          if (m && m.classList.contains('show')) closeModal();
+          else openModal();
+        }
+      });
+    }
+
+    return {
+      init: init,
+      open: openModal,
+      close: closeModal,
+      saveToSlot: saveToSlot,
+      loadFromSlot: loadFromSlot,
+      renderSlots: renderSlots
+    };
+  })();
+
   function bindTools() {
     function on(id, fn) {
       var el = document.getElementById(id);
       if (el) el.addEventListener('click', fn);
       return el;
     }
-    var saveKey = 'webplayer_save_' + (game ? game.id : 'default');
+    SaveManager.init();
     on('tool-save', function () {
-      if (!coreRef || typeof coreRef.exportState !== 'function') return toast('该游戏不支持存档');
-      try {
-        var raw = coreRef.exportState();
-        if (!raw) return toast('存档失败');
-        localStorage.setItem(saveKey, raw);
-        toast('已存档（本机浏览器）');
-      } catch (err) { toast('存档失败: ' + err.message); }
+      SaveManager.open();
     });
     on('tool-load', function () {
-      if (!coreRef || typeof coreRef.importState !== 'function') return toast('该游戏不支持读档');
-      try {
-        var raw = localStorage.getItem(saveKey);
-        if (!raw) return toast('还没有存档');
-        coreRef.importState(raw);
-        toast('已读档');
-      } catch (err) { toast('读档失败: ' + err.message); }
+      SaveManager.open();
     });
     on('tool-reset', function () {
-      if (coreRef && typeof coreRef.reset === 'function') { coreRef.reset(); toast('已复位'); }
+      if (coreRef && typeof coreRef.reset === 'function') { coreRef.reset(); toast('已复位', 'success'); }
     });
     var soundBtn = on('tool-sound', function () {
       if (!coreRef) return;
@@ -374,13 +773,14 @@
       if (muted) ensureAudioActive();
       soundBtn.textContent = muted ? '声音' : '静音';
       soundBtn.classList.toggle('active', !muted);
+      toast(muted ? '声音已开启' : '已静音');
     });
     var fastBtn = on('tool-fast', function () {
       if (!coreRef || typeof coreRef.setSpeed !== 'function') return;
       fastOn = !fastOn;
       coreRef.setSpeed(fastOn ? 3 : 1);
       fastBtn.classList.toggle('active', fastOn);
-      toast(fastOn ? '3× 加速已开' : '恢复正常速度');
+      toast(fastOn ? '3× 加速已开启' : '已恢复正常速度');
     });
     on('tool-record', toggleRecord);
   }
@@ -441,8 +841,9 @@
     } else {
       stopFullLoop();
       fitDeckFrame();
+      startDeckGamepadLoop();
       focusGame();
-      toast('「掌机」模式：原样显示整台掌机，触摸按键由外壳处理。');
+      toast('「掌机」模式：原样显示整台掌机，触摸按键由外壳处理，仍支持双手柄。');
     }
   }
 
@@ -455,6 +856,7 @@
     bridge: null,
     getBridge: function () { return bridge; },
     frame: frame,
+    saveManager: SaveManager,
     diagnose: function () {
       return {
         mode: mode,
@@ -541,7 +943,17 @@
     var vkCount = renderVirtual();
     lines.push('virtual-keys-ready  共 ' + vkCount + ' 颗虚拟键（8向滑动十字键 + 多指 Pointer Events）');
 
-    // 步骤 5：手柄
+    // 步骤 5：手柄（由外层 WEB_GAMEPAD 统一接管 1P/2P，静默 iframe 内旧版单柄轮询防止双份触发）
+    window.WEB_PLAYER.managesGamepad = true;
+    try {
+      var cw = frame && frame.contentWindow;
+      if (cw && cw.Navigator && cw.Navigator.prototype) {
+        Object.defineProperty(cw.Navigator.prototype, 'getGamepads', {
+          configurable: true,
+          value: function () { return []; }
+        });
+      }
+    } catch (_) {}
     var GP = window.WEB_GAMEPAD;
     gamepad = GP.createGamepad({ bridge: bridge, keymap: bridge.getKeymap(), isSecure: !!window.isSecureContext });
     updateGamepadStatus();
@@ -677,6 +1089,7 @@
 
         if (capsulesEl) {
           capsulesEl.innerHTML = '';
+          var hasCoin = specs.capsules.some(function (c) { return c.id === 'coin'; });
           specs.capsules.forEach(function (cap) {
             var btn = document.createElement('button');
             btn.type = 'button';
@@ -685,6 +1098,15 @@
             btn.textContent = cap.label;
             capsulesEl.appendChild(btn);
           });
+          // 对红白机/FC等无投币游戏，增加专属【双人重开】快捷胶囊键
+          if (!hasCoin) {
+            var rBtn = document.createElement('button');
+            rBtn.type = 'button';
+            rBtn.className = 'cap-btn cap-restart';
+            rBtn.setAttribute('data-btn', 'restart-2p');
+            rBtn.textContent = '双人重开';
+            capsulesEl.appendChild(rBtn);
+          }
         }
 
         if (shouldersEl) {
@@ -916,6 +1338,12 @@
           if (data && data.pad) {
             clearAllClientVisuals();
             renderClientControls(data.pad);
+            var isArcade = data.pad && Array.isArray(data.pad.capsules) && data.pad.capsules.some(function(c){ return c.id === 'coin'; });
+            if (promptDescEl) {
+              promptDescEl.textContent = isArcade
+                ? '请按【投币】投入游戏币，再按【开始】加入战斗'
+                : '双人战役已就绪！如游戏已开打，轻触【双人重开】即可出战';
+            }
           }
         },
         onFrame: function (frameData) {
@@ -951,6 +1379,71 @@
     var btnCopyLink = document.getElementById('btn-copy-link');
     var btnCloseModal = document.getElementById('btn-close-modal');
     var statusText = document.getElementById('netplay-status-text');
+
+    var p2Indicator = document.getElementById('netplay-indicator');
+    var p2IndicatorText = document.getElementById('netplay-p2-text');
+    var p2KeyFlash = document.getElementById('netplay-key-flash');
+    var p2JoinBanner = document.getElementById('p2-join-banner');
+    var bannerP2Text = document.getElementById('banner-p2-text');
+    var btnBannerRestart = document.getElementById('btn-banner-restart');
+    var btnBannerClose = document.getElementById('btn-banner-close');
+
+    var p2FlashTimer = null;
+    function flashP2Key(btnId) {
+      if (!p2Indicator || !p2KeyFlash) return;
+      var label = String(btnId || '').toUpperCase().replace(/^BTN-/, '');
+      p2KeyFlash.textContent = label;
+      p2Indicator.classList.add('flash-active');
+      if (p2FlashTimer) clearTimeout(p2FlashTimer);
+      p2FlashTimer = setTimeout(function () {
+        p2Indicator.classList.remove('flash-active');
+        p2FlashTimer = null;
+      }, 260);
+    }
+
+    function setP2OnlineUI(online) {
+      if (!p2Indicator) return;
+      p2Indicator.style.display = online ? 'inline-flex' : 'none';
+      if (p2IndicatorText) {
+        p2IndicatorText.textContent = online ? '2P 已连线' : '2P 离线';
+      }
+    }
+
+    function triggerTwoPlayerRestart() {
+      if (!coreRef) return;
+      try {
+        if (typeof coreRef.reset === 'function') coreRef.reset();
+        if (typeof coreRef.setPlayerMode === 'function') coreRef.setPlayerMode(2);
+        // 对没有 setPlayerMode 的游戏，派发 SELECT 脉冲将标题光标移到 2 PLAYERS
+        if (bridge) {
+          setTimeout(function () {
+            bridge.press('select', 1);
+            setTimeout(function () { bridge.release('select', true, 1); }, 140);
+          }, 180);
+        }
+        toast('已重置并开启 2 PLAYERS 双人战役！轻触开始出战', 'success');
+      } catch (err) {
+        console.warn('重置双人失败:', err);
+      }
+      if (p2JoinBanner) p2JoinBanner.style.display = 'none';
+    }
+
+    if (btnBannerRestart) {
+      btnBannerRestart.addEventListener('click', triggerTwoPlayerRestart);
+    }
+    if (btnBannerClose) {
+      btnBannerClose.addEventListener('click', function () {
+        if (p2JoinBanner) p2JoinBanner.style.display = 'none';
+      });
+    }
+
+    // 全局快捷键 F4：一键双人重置开局
+    window.addEventListener('keydown', function (e) {
+      if (e.key === 'F4' || e.code === 'F4') {
+        e.preventDefault();
+        triggerTwoPlayerRestart();
+      }
+    });
 
     if (!btnNetplay || !modal) return;
 
@@ -1035,20 +1528,47 @@
             if (bridge) bridge.releaseAll(2);
             statusText.textContent = '2P 手机玩家已就绪，画面已同步！';
             statusText.style.color = '#4ade80';
+            setP2OnlineUI(true);
+
+            if (coreRef && typeof coreRef.setPlayerMode === 'function') {
+              try { coreRef.setPlayerMode(2); } catch (_) {}
+            }
             var km = bridge ? bridge.getKeymap() : null;
             var isArcade = !!(km && km.map && km.map.coin);
-            toast(isArcade
-              ? '2P 手机玩家已加入！请在画面中投币并按 2P 开始'
-              : '2P 手机玩家已加入！请在标题画面按「选择」切换 2P 模式并开始');
+            if (isArcade) {
+              toast('2P 手机玩家已加入！请在画面中投币并按 2P 开始', 'success');
+            } else {
+              // 对红白机/NES 等无投币游戏：触发一次精准 SELECT 选单脉冲确保选到 2 PLAYERS
+              if (bridge) {
+                bridge.press('select', 1);
+                setTimeout(function () { bridge.release('select', true, 1); }, 140);
+              }
+              if (p2JoinBanner) {
+                p2JoinBanner.style.display = 'flex';
+                setTimeout(function () {
+                  if (p2JoinBanner) p2JoinBanner.style.display = 'none';
+                }, 8000);
+              }
+              toast('2P 玩家已加入！如游戏已在战斗中，请按【双人开局】或按 F4 重启双人战役', 'success');
+            }
           },
           onClientLeave: function () {
             if (bridge) bridge.releaseAll(2);
             statusText.textContent = '2P 玩家已断开连接';
             statusText.style.color = '#f87171';
+            setP2OnlineUI(false);
+            if (p2JoinBanner) p2JoinBanner.style.display = 'none';
             toast('2P 手机玩家已离开，已释放 2P 按键');
           },
           onInput: function (btn, pressed, player) {
             var p = player || 2;
+            // 2P 手机点击【双人重开】按键时，房主端直接响应纯内存双人重启
+            if (btn === 'restart-2p') {
+              if (pressed) triggerTwoPlayerRestart();
+              return;
+            }
+            if (pressed) flashP2Key(btn);
+
             if (bridge) {
               var ok = pressed ? bridge.press(btn, p) : bridge.release(btn, !isCapsuleBtnId(btn), p);
               if (ok) return;

@@ -33,8 +33,22 @@
     select: 8192 // 选择键
   };
 
-  // 原始按键状态
+  // 原始按键状态 (1P & 2P 独立)
   const rawButtons = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    a: false,
+    b: false,
+    x: false,
+    y: false,
+    l: false,
+    r: false,
+    start: false,
+    select: false
+  };
+  const rawButtonsP2 = {
     up: false,
     down: false,
     left: false,
@@ -52,6 +66,8 @@
   // 功能键 8 帧触控防漏缓冲
   let startHoldFrames = 0;
   let selectHoldFrames = 0;
+  let startHoldFramesP2 = 0;
+  let selectHoldFramesP2 = 0;
 
   // 画面渲染规格 (SFC 标准解析度: 256x224)
   const SCREEN_WIDTH = 256;
@@ -314,26 +330,27 @@
     });
   }
 
-  // 同步原生 SFC 手柄掩码
-  function syncKeyInput() {
+  function buildSfcMask(btnMap, stHold, selHold) {
     let mask = 0;
-    if (rawButtons.up) mask |= SFC_BTN_MASK.up;
-    if (rawButtons.down) mask |= SFC_BTN_MASK.down;
-    if (rawButtons.left) mask |= SFC_BTN_MASK.left;
-    if (rawButtons.right) mask |= SFC_BTN_MASK.right;
-    if (rawButtons.a) mask |= SFC_BTN_MASK.a;
-    if (rawButtons.b) mask |= SFC_BTN_MASK.b;
-    if (rawButtons.x) mask |= SFC_BTN_MASK.x;
-    if (rawButtons.y) mask |= SFC_BTN_MASK.y;
-    if (rawButtons.l) mask |= SFC_BTN_MASK.l;
-    if (rawButtons.r) mask |= SFC_BTN_MASK.r;
+    if (btnMap.up) mask |= SFC_BTN_MASK.up;
+    if (btnMap.down) mask |= SFC_BTN_MASK.down;
+    if (btnMap.left) mask |= SFC_BTN_MASK.left;
+    if (btnMap.right) mask |= SFC_BTN_MASK.right;
+    if (btnMap.a) mask |= SFC_BTN_MASK.a;
+    if (btnMap.b) mask |= SFC_BTN_MASK.b;
+    if (btnMap.x) mask |= SFC_BTN_MASK.x;
+    if (btnMap.y) mask |= SFC_BTN_MASK.y;
+    if (btnMap.l) mask |= SFC_BTN_MASK.l;
+    if (btnMap.r) mask |= SFC_BTN_MASK.r;
+    if (btnMap.start || stHold > 0) mask |= SFC_BTN_MASK.start;
+    if (btnMap.select || selHold > 0) mask |= SFC_BTN_MASK.select;
+    return mask;
+  }
 
-    // 包含防漏缓冲脉冲
-    if (rawButtons.start || startHoldFrames > 0) mask |= SFC_BTN_MASK.start;
-    if (rawButtons.select || selectHoldFrames > 0) mask |= SFC_BTN_MASK.select;
-
-    window.SUPERNINTENDO_KEY_INPUT_1 = mask;
-    window.SUPERNINTENDO_KEY_INPUT_2 = 0;
+  // 同步原生 SFC 手柄掩码 (1P & 2P)
+  function syncKeyInput() {
+    window.SUPERNINTENDO_KEY_INPUT_1 = buildSfcMask(rawButtons, startHoldFrames, selectHoldFrames);
+    window.SUPERNINTENDO_KEY_INPUT_2 = buildSfcMask(rawButtonsP2, startHoldFramesP2, selectHoldFramesP2);
   }
 
   // 掌机内核导出对象
@@ -442,24 +459,28 @@
       return true;
     },
 
-    // 外壳触摸分发标准契约 (setButton 与前缀规整化)
-    setButton: function(btnId, isPressed) {
+    // 外壳触摸分发标准契约 (setButton 与前缀规整化，支持 1P / 2P)
+    setButton: function(btnId, isPressed, player) {
       if (isPressed) {
         activateAudio();
       }
 
-      const norm = String(btnId || "").toLowerCase().replace(/^btn-/, "");
+      const isP2 = (player === 2 || String(btnId || "").startsWith("p2_"));
+      const norm = String(btnId || "").toLowerCase().replace(/^btn-/, "").replace(/^p[12]_/, "");
       const pressed = !!isPressed;
+      const target = isP2 ? rawButtonsP2 : rawButtons;
 
-      if (rawButtons.hasOwnProperty(norm)) {
-        rawButtons[norm] = pressed;
+      if (target.hasOwnProperty(norm)) {
+        target[norm] = pressed;
 
         // 家用机功能键 8 帧防漏缓冲
         if (norm === "start" && pressed) {
-          startHoldFrames = 8;
+          if (isP2) startHoldFramesP2 = 8;
+          else startHoldFrames = 8;
         }
         if (norm === "select" && pressed) {
-          selectHoldFrames = 8;
+          if (isP2) selectHoldFramesP2 = 8;
+          else selectHoldFrames = 8;
         }
 
         syncKeyInput();
@@ -471,7 +492,7 @@
       // 守护内核主循环存活 (防失焦休眠假死)
       window.SUPERNINTENDO_GAME_RUNNING = true;
 
-      // 维护 8 帧防漏缓冲倒计时
+      // 维护 8 帧防漏缓冲倒计时 (1P & 2P)
       let holdChanged = false;
       if (startHoldFrames > 0 && !rawButtons.start) {
         startHoldFrames--;
@@ -479,6 +500,14 @@
       }
       if (selectHoldFrames > 0 && !rawButtons.select) {
         selectHoldFrames--;
+        holdChanged = true;
+      }
+      if (startHoldFramesP2 > 0 && !rawButtonsP2.start) {
+        startHoldFramesP2--;
+        holdChanged = true;
+      }
+      if (selectHoldFramesP2 > 0 && !rawButtonsP2.select) {
+        selectHoldFramesP2--;
         holdChanged = true;
       }
       if (holdChanged) {
@@ -564,13 +593,19 @@
           window.resetSuperNintendo();
         }
 
-        // 清理按键状态
+        // 清理按键状态 (1P & 2P)
         for (const k in rawButtons) {
           if (rawButtons.hasOwnProperty(k)) rawButtons[k] = false;
         }
+        for (const k in rawButtonsP2) {
+          if (rawButtonsP2.hasOwnProperty(k)) rawButtonsP2[k] = false;
+        }
         startHoldFrames = 0;
         selectHoldFrames = 0;
+        startHoldFramesP2 = 0;
+        selectHoldFramesP2 = 0;
         window.SUPERNINTENDO_KEY_INPUT_1 = 0;
+        window.SUPERNINTENDO_KEY_INPUT_2 = 0;
 
         // 秒开穿透步进 240 帧直达全彩标题
         if (typeof window.stepSuperNintendoFrame === "function") {

@@ -358,4 +358,51 @@ test('Gamepad 双手柄独立映射（1P 与 2P 并发操控与分别断开）',
   assert.strictEqual(h.bridge.log.filter((c) => c.player === 1 && !c.pressed).length, 0, '1P 按键不受 2P 断开影响');
 });
 
+test('Gamepad 过滤幽灵 HID 设备、支持 HAT 轴十字键与 1P/2P 切换互换', () => {
+  const h = harness(PAD_TWO);
+  const phantom = { id: 'Vendor Mouse Keyboard', connected: true, buttons: [], axes: [] };
+  const p1 = {
+    id: 'Pad-One',
+    connected: true,
+    buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })),
+    axes: [0, 0]
+  };
+  const p2 = {
+    id: 'Pad-Two-HAT',
+    connected: true,
+    buttons: Array.from({ length: 12 }, () => ({ pressed: false, value: 0 })),
+    axes: [0, 0, 0, 0, 0, 0, 0, 0, 0, -1.0] // axes[9] = -1.0 -> 上方向
+  };
+  let list = [phantom, p1, p2];
+  const gp = GP.createGamepad({
+    bridge: h.bridge,
+    keymap: h.bridge.getKeymap(),
+    getGamepads: () => list,
+    isSecure: true
+  });
+
+  gp.poll();
+  assert.strictEqual(gp.status().count, 2, '幽灵 HID 不应挤占双柄槽位');
+  assert.strictEqual(gp.status().p1.id, 'Pad-One');
+  assert.strictEqual(gp.status().p2.id, 'Pad-Two-HAT');
+  assert.ok(h.bridge.log.some((c) => c.player === 2 && c.id === 'up' && c.pressed), '2P HAT axes[9] 应触发 up');
+
+  // 互换 1P / 2P 手柄
+  gp.setSwap(true);
+  p2.axes[9] = 9.0; // 回中
+  p1.buttons[1].pressed = true;
+  gp.poll();
+  assert.ok(h.bridge.log.some((c) => c.player === 2 && c.id === 'a' && c.pressed), '互换后原 1P 手柄控制 2P');
+
+  // 只剩单柄时可指定给 2P（配合键盘 1P）
+  list = [p1];
+  gp.setSwap(false);
+  gp.setSingleTarget(2);
+  p1.buttons[0].pressed = true;
+  gp.poll();
+  assert.strictEqual(gp.status().count, 1);
+  assert.strictEqual(gp.status().p2.connected, true);
+  assert.ok(h.bridge.log.some((c) => c.player === 2 && c.id === 'b' && c.pressed), '单柄切 2P 后应触发 player 2');
+});
+
 console.log('\n输入桥 / 虚拟键 / 手柄：' + passed + ' 组断言全部 PASS');

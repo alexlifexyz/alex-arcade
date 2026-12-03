@@ -65,11 +65,31 @@
 
     var prevPads = [{}, {}]; // 索引 0: 1P, 索引 1: 2P
     var padInfo = [{ connected: false, id: '', active: 0 }, { connected: false, id: '', active: 0 }];
+    var swapPlayers = !!opts.swapPlayers;
+    var singleTarget = (opts.singleTarget === 2) ? 2 : 1;
+
+    function isValidGamepad(pad) {
+      if (!pad || pad.connected === false) return false;
+      var btnLen = pad.buttons ? pad.buttons.length : 0;
+      var axisLen = pad.axes ? pad.axes.length : 0;
+      return btnLen >= 4 || axisLen >= 2;
+    }
 
     function buttonPressed(pad, idx) {
       var b = pad.buttons && pad.buttons[idx];
       if (!b) return false;
       return !!(b.pressed || (typeof b.value === 'number' && b.value > 0.5));
+    }
+
+    function applyHatAxis(hatVal, set) {
+      // 标准 HID HAT 开关 (axes[9])：[-1, 1] 对应 8 个方向，> 1.05 为居中无方向
+      if (typeof hatVal !== 'number' || !isFinite(hatVal) || Math.abs(hatVal) > 1.05) return;
+      var sector = Math.round(((hatVal + 1) / 2) * 7);
+      if (sector < 0 || sector > 7) return;
+      if ((sector === 7 || sector === 0 || sector === 1) && keymap.map.up) set.up = true;
+      if ((sector === 1 || sector === 2 || sector === 3) && keymap.map.right) set.right = true;
+      if ((sector === 3 || sector === 4 || sector === 5) && keymap.map.down) set.down = true;
+      if ((sector === 5 || sector === 6 || sector === 7) && keymap.map.left) set.left = true;
     }
 
     function desiredSet(pad) {
@@ -84,6 +104,16 @@
       if (ax > deadzone && keymap.map.right) set.right = true;
       if (ay < -deadzone && keymap.map.up) set.up = true;
       if (ay > deadzone && keymap.map.down) set.down = true;
+      // 兼容部分非标准蓝牙/USB 手柄的十字键轴 (axes[6]/axes[7] 或 axes[9] HAT)
+      if (axes.length >= 8) {
+        if (axes[6] < -0.5 && keymap.map.left) set.left = true;
+        if (axes[6] > 0.5 && keymap.map.right) set.right = true;
+        if (axes[7] < -0.5 && keymap.map.up) set.up = true;
+        if (axes[7] > 0.5 && keymap.map.down) set.down = true;
+      }
+      if (axes.length >= 10) {
+        applyHatAxis(axes[9], set);
+      }
       return set;
     }
 
@@ -102,13 +132,22 @@
       try { rawPads = getGamepads() || []; } catch (err) { rawPads = []; }
       var activePads = [];
       for (var i = 0; i < rawPads.length; i++) {
-        if (rawPads[i] && rawPads[i].connected !== false) {
+        if (isValidGamepad(rawPads[i])) {
           activePads.push(rawPads[i]);
         }
       }
 
+      var assigned = [null, null];
+      if (activePads.length >= 2) {
+        assigned[0] = swapPlayers ? activePads[1] : activePads[0];
+        assigned[1] = swapPlayers ? activePads[0] : activePads[1];
+      } else if (activePads.length === 1) {
+        if (singleTarget === 2) assigned[1] = activePads[0];
+        else assigned[0] = activePads[0];
+      }
+
       for (var pIdx = 0; pIdx < 2; pIdx++) {
-        var pad = activePads[pIdx];
+        var pad = assigned[pIdx];
         var p = pIdx + 1;
         var prev = prevPads[pIdx] || {};
 
@@ -143,7 +182,9 @@
       if (connCount === 0) {
         summary = '未检测到手柄';
       } else if (connCount === 1) {
-        summary = '1P: ' + padInfo[0].id + (padInfo[0].active ? ' (' + padInfo[0].active + ' 键按住)' : '');
+        var who = padInfo[0].connected ? '1P' : '2P';
+        var info = padInfo[0].connected ? padInfo[0] : padInfo[1];
+        summary = who + ': ' + info.id + (info.active ? ' (' + info.active + ' 键按住)' : '');
       } else {
         summary = '1P: ' + padInfo[0].id + ' | 2P: ' + padInfo[1].id;
       }
@@ -155,6 +196,8 @@
         summary: summary,
         p1: padInfo[0],
         p2: padInfo[1],
+        swapPlayers: swapPlayers,
+        singleTarget: singleTarget,
         active: padInfo[0].active + padInfo[1].active,
         bindings: bindings.buttonToNorm
       };
@@ -164,6 +207,10 @@
       poll: poll,
       status: status,
       disconnect: function () { releasePad(0); releasePad(1); },
+      setSwap: function (v) { releasePad(0); releasePad(1); swapPlayers = !!v; return status(); },
+      getSwap: function () { return swapPlayers; },
+      setSingleTarget: function (p) { releasePad(0); releasePad(1); singleTarget = (p === 2) ? 2 : 1; return status(); },
+      getSingleTarget: function () { return singleTarget; },
       bindings: bindings,
       deadzone: deadzone
     };

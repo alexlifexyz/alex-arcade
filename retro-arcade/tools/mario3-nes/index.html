@@ -63,14 +63,14 @@
     box-sizing: border-box;
     pointer-events: none;
   }
-  #toolbar, #toolbar-sub {
+  #toolbar {
     display: grid;
+    grid-template-columns: repeat(4, 1fr);
     gap: 8px;
+    margin-bottom: 0;
     pointer-events: auto;
   }
-  #toolbar { grid-template-columns: repeat(4, 1fr); margin-bottom: 0; }
-  #toolbar-sub { grid-template-columns: 1fr 2fr 1fr; }
-  #toolbar button, #toolbar-sub button {
+  #toolbar button {
     height: 38px;
     border: 1px solid rgba(255,255,255,0.26);
     border-radius: 14px;
@@ -83,27 +83,26 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 6px rgba(0,0,0,0.10);
     touch-action: manipulation;
   }
-  #toolbar button.is-on, #toolbar-sub button.is-on {
+  #toolbar button.is-on {
     background: rgba(255,255,255,0.28);
     border-color: rgba(255,255,255,0.45);
   }
-  #toolbar button:active, #toolbar-sub button:active { background: rgba(255,255,255,0.26); }
-  body.is-light-shell #toolbar button, body.is-light-shell #toolbar-sub button {
+  #toolbar button:active { background: rgba(255,255,255,0.26); }
+  body.is-light-shell #toolbar button {
     background: rgba(255,255,255,0.32);
     border-color: rgba(20,26,42,0.14);
     color: rgba(24,30,46,0.82);
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.75), 0 2px 6px rgba(0,0,0,0.05);
   }
-  body.is-light-shell #toolbar button.is-on, body.is-light-shell #toolbar-sub button.is-on {
+  body.is-light-shell #toolbar button.is-on {
     background: rgba(20,26,42,0.16);
     border-color: rgba(20,26,42,0.28);
     color: #141824;
   }
-  body.look-night #toolbar button, body.look-night #toolbar-sub button {
+  body.look-night #toolbar button {
     background: rgba(255,255,255,0.08);
     border-color: rgba(255,255,255,0.20);
   }
-  #toolbar-sub .gap { pointer-events: none; }
   #app {
     position: relative;
     padding: 0;
@@ -134,9 +133,6 @@
     border-radius: 10px;
     font-size: 11px;
     font-weight: 600;
-  }
-  body.is-land #toolbar-sub {
-    display: none !important;
   }
   #skin, #sink, #keys, #veil { display: none !important; }
   #land-deck { display: block; width: 100%; height: 100%; touch-action: none; }
@@ -768,7 +764,7 @@
 <body class="look-clear">
 <div id="app">
 <select id="view" hidden><option value="portrait">竖屏</option><option value="landscape">横屏</option></select>
-<select id="game" hidden><option value="captain-america-nes">上尉密令：美国队长</option></select>
+<select id="game" hidden><option value="mario3-nes">超级马里奥3</option></select>
 <select id="profile" hidden><option value="two">两键</option></select>
 <div id="stage">
   <div id="play">
@@ -832,6 +828,7 @@
     <button class="panel-btn" data-tool="shot">整机截图保存到相册</button>
     <div class="quick-row">
       <button class="quick-btn fullscreen" data-tool="fullscreen-mode">设置全屏</button>
+      <button class="quick-btn cheats" data-tool="open-cheats">通关攻略 &gt;</button>
     </div>
     <div class="panel-lbl">方向操控</div>
     <div class="seg seg-2" id="pad-seg">
@@ -859,6 +856,18 @@
       <button class="switch" data-tool="sound" id="sw-sound"><i></i></button>
     </div>
     <button class="panel-btn" data-tool="reset">复位游戏</button>
+  </div>
+</div>
+<div id="cheats-sheet" class="modal" hidden>
+  <div class="panel">
+    <div class="panel-h">通关攻略<em class="panel-x" data-tool="close-cheats">×</em></div>
+    <div class="cheats-follow-card">
+      <div class="f-title">通关攻略已免费开放</div>
+      <div class="f-tip">下方选项可直接开关，随时恢复原版难度。</div>
+      <button class="cheats-follow-btn" data-tool="follow-author" id="btn-follow-author">怎么去主页玩 200+ 款经典</button>
+    </div>
+    <div class="cheats-list" id="cheats-list"></div>
+    <div class="cheats-footnote">提示：选项默认全部关闭，可随时取消恢复原版难度。</div>
   </div>
 </div>
 <div id="fullscreen-overlay" class="is-hidden" hidden>

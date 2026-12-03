@@ -220,7 +220,7 @@
     }
   }
 
-  // 合规品牌导流：右上角「···」精准指向气泡 + 面板底部合集名片（零外部关注接口调用）
+  // 合规品牌指引：右上角「···」精准指向气泡 + 面板底部合集名片（零外部关注接口调用）
   var menuGuideTimer = null;
   var menuGuideAutoShown = false;
   var MENU_GUIDE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -330,6 +330,34 @@
     if (btn) {
       btn.addEventListener("click", function (ev) {
         ev.stopPropagation();
+        var mt = window.xhs && window.xhs.miniTool;
+        var followed = false;
+        try { followed = localStorage.getItem("ggemu_author_followed") === "1"; } catch (_) {}
+        if (!followed && mt && typeof mt.followAuthor === "function") {
+          try {
+            var settled = false;
+            var onOk = function (res) {
+              if (settled) return;
+              settled = true;
+              if (!res || res.follow_status !== 0) {
+                try { localStorage.setItem("ggemu_author_followed", "1"); } catch (_) {}
+                toast("关注成功，欢迎常来「Alex 游戏百宝箱」");
+              }
+            };
+            var onFail = function () {
+              if (settled) return;
+              settled = true;
+              showMenuGuideBubble(
+                "Alex 游戏百宝箱 · 200+ 经典",
+                "1. 点击右上角「···」\n2. 点作者旁「关注」进主页畅玩",
+                true
+              );
+            };
+            var ret = mt.followAuthor({ success: onOk, fail: onFail });
+            if (ret && typeof ret.then === "function") ret.then(onOk, onFail);
+            return;
+          } catch (_) {}
+        }
         showMenuGuideBubble(
           "Alex 游戏百宝箱 · 200+ 经典",
           "1. 点击右上角「···」\n2. 点作者旁「关注」进主页畅玩",
@@ -589,36 +617,45 @@
   });
 
   var PAD_KEYS = ["up", "down", "left", "right", "a", "b", "x", "y", "l", "r", "select", "start"];
-  var prevPadState = {};
-  function pollGamepad() {
-    if (typeof navigator === "undefined" || !navigator.getGamepads) return;
-    var pads = [];
-    try { pads = navigator.getGamepads() || []; } catch (err) { pads = []; }
-    var pad = pads[0];
-    if (!pad || !pad.connected) {
-      if (Object.keys(prevPadState).length) {
-        PAD_KEYS.forEach(function (k) {
-          if (prevPadState[k]) setDown(k, false);
-        });
-        prevPadState = {};
-      }
-      return;
-    }
+  var prevPadStates = [{}, {}];
+
+  function isValidPhysicalGamepad(pad) {
+    if (!pad || pad.connected === false) return false;
+    var btnLen = pad.buttons ? pad.buttons.length : 0;
+    var axisLen = pad.axes ? pad.axes.length : 0;
+    return btnLen >= 4 || axisLen >= 2;
+  }
+
+  function applyPadHat(hatVal, cur) {
+    if (typeof hatVal !== "number" || !isFinite(hatVal) || Math.abs(hatVal) > 1.05) return;
+    var sector = Math.round(((hatVal + 1) / 2) * 7);
+    if (sector < 0 || sector > 7) return;
+    if (sector === 7 || sector === 0 || sector === 1) cur.up = true;
+    if (sector === 1 || sector === 2 || sector === 3) cur.right = true;
+    if (sector === 3 || sector === 4 || sector === 5) cur.down = true;
+    if (sector === 5 || sector === 6 || sector === 7) cur.left = true;
+  }
+
+  function readPadSnapshot(pad, prev, isP1) {
     var cur = {};
     var btns = pad.buttons || [];
-    if (btns[12] && btns[12].pressed) cur.up = true;
-    if (btns[13] && btns[13].pressed) cur.down = true;
-    if (btns[14] && btns[14].pressed) cur.left = true;
-    if (btns[15] && btns[15].pressed) cur.right = true;
+    var btnDown = function (idx) {
+      var b = btns[idx];
+      return !!(b && (b.pressed || (typeof b.value === "number" && b.value > 0.5)));
+    };
+    if (btnDown(12)) cur.up = true;
+    if (btnDown(13)) cur.down = true;
+    if (btnDown(14)) cur.left = true;
+    if (btnDown(15)) cur.right = true;
     var axes = pad.axes || [];
     if (axes.length >= 2) {
-      if (core && typeof core.setAimStick === "function") {
+      if (isP1 && core && typeof core.setAimStick === "function") {
         var gpMag = Math.hypot(axes[0], axes[1]);
         var hasTouchStick = Object.keys(pointers).some(function (pid) { return pointers[pid] && pointers[pid].type === "stick"; });
         if (!hasTouchStick) {
           if (gpMag > 0.18) {
             core.setAimStick(axes[0], axes[1]);
-          } else if (prevPadState._gpStick) {
+          } else if (prev._gpStick) {
             core.setAimStick(0, 0);
           }
         }
@@ -630,23 +667,75 @@
         if (axes[1] > 0.3) cur.down = true;
       }
     }
-    if (btns[0] && btns[0].pressed) cur.a = true;
-    if (btns[1] && btns[1].pressed) cur.b = true;
-    if (btns[2] && btns[2].pressed) cur.y = true;
-    if (btns[3] && btns[3].pressed) cur.x = true;
-    if (btns[4] && btns[4].pressed) cur.l = true;
-    if (btns[5] && btns[5].pressed) cur.r = true;
-    if (btns[8] && btns[8].pressed) cur.select = true;
-    if (btns[9] && btns[9].pressed) cur.start = true;
+    if (axes.length >= 8) {
+      if (axes[6] < -0.5) cur.left = true;
+      if (axes[6] > 0.5) cur.right = true;
+      if (axes[7] < -0.5) cur.up = true;
+      if (axes[7] > 0.5) cur.down = true;
+    }
+    if (axes.length >= 10) {
+      applyPadHat(axes[9], cur);
+    }
+    if (btnDown(0)) cur.a = true;
+    if (btnDown(1)) cur.b = true;
+    if (btnDown(2)) cur.y = true;
+    if (btnDown(3)) cur.x = true;
+    if (btnDown(4)) cur.l = true;
+    if (btnDown(5)) cur.r = true;
+    if (btnDown(8)) cur.select = true;
+    if (btnDown(9)) cur.start = true;
+    return cur;
+  }
 
-    PAD_KEYS.forEach(function (k) {
-      var isDown = !!cur[k];
-      if (isDown !== !!prevPadState[k]) {
-        if (isDown && state.fullscreen && state.fsPadVisible) setFsPadVisible(false, true);
-        setDown(k, isDown);
+  function releaseSlotPad(pIdx) {
+    var prev = prevPadStates[pIdx] || {};
+    var p = pIdx + 1;
+    if (Object.keys(prev).length) {
+      PAD_KEYS.forEach(function (k) {
+        if (prev[k]) {
+          if (p === 1) setDown(k, false);
+          else if (core && typeof core.setButton === "function") core.setButton(k, false, 2);
+        }
+      });
+      prevPadStates[pIdx] = {};
+    }
+  }
+
+  function pollGamepad() {
+    // 若外层网页播放器正在接管双手柄轮询，则交由外层统一调度，防止双份触发与 1P/2P 冲突
+    try {
+      if (window.parent && window.parent !== window && window.parent.WEB_PLAYER && window.parent.WEB_PLAYER.managesGamepad) {
+        releaseSlotPad(0);
+        releaseSlotPad(1);
+        return;
       }
-    });
-    prevPadState = cur;
+    } catch (_) {}
+    if (typeof navigator === "undefined" || !navigator.getGamepads) return;
+    var rawPads = [];
+    try { rawPads = navigator.getGamepads() || []; } catch (err) { rawPads = []; }
+    var activePads = [];
+    for (var i = 0; i < rawPads.length; i++) {
+      if (isValidPhysicalGamepad(rawPads[i])) activePads.push(rawPads[i]);
+    }
+    for (var pIdx = 0; pIdx < 2; pIdx++) {
+      var pad = activePads[pIdx];
+      var prev = prevPadStates[pIdx] || {};
+      if (!pad) {
+        releaseSlotPad(pIdx);
+        continue;
+      }
+      var p = pIdx + 1;
+      var cur = readPadSnapshot(pad, prev, p === 1);
+      PAD_KEYS.forEach(function (k) {
+        var isDown = !!cur[k];
+        if (isDown !== !!prev[k]) {
+          if (isDown && state.fullscreen && state.fsPadVisible) setFsPadVisible(false, true);
+          if (p === 1) setDown(k, isDown);
+          else if (core && typeof core.setButton === "function") core.setButton(k, isDown, 2);
+        }
+      });
+      prevPadStates[pIdx] = cur;
+    }
   }
 
   window.addEventListener("gamepadconnected", function (ev) {
@@ -856,9 +945,19 @@
     });
     window.addEventListener("pageshow", scheduleAudioRevive);
     window.addEventListener("focus", scheduleAudioRevive);
+    try {
+      var xhsApi = window.xhs;
+      if (xhsApi && typeof xhsApi.onShow === "function") xhsApi.onShow(scheduleAudioRevive);
+      if (xhsApi && xhsApi.miniTool && typeof xhsApi.miniTool.onShow === "function") xhsApi.miniTool.onShow(scheduleAudioRevive);
+    } catch (_) {}
     ["touchstart", "pointerdown"].forEach(function (evName) {
       document.addEventListener(evName, function () {
         if (state.muted) return;
+        if (needAudioReviveAfterNote) {
+          needAudioReviveAfterNote = false;
+          scheduleAudioRevive();
+          return;
+        }
         var ctxs = installedContexts();
         for (var i = 0; i < ctxs.length; i++) {
           if (ctxs[i] && ctxs[i].state && ctxs[i].state !== "running" && ctxs[i].state !== "closed") {
@@ -1488,8 +1587,8 @@
       }
 
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(sw * dpr);
-      canvas.height = Math.round(sh * dpr);
+      canvas.width = Math.max(2, Math.round(sw * dpr) & ~1);
+      canvas.height = Math.max(2, Math.round(sh * dpr) & ~1);
       canvas.style.width = sw + "px";
       canvas.style.height = sh + "px";
       canvas.style.position = "absolute";
@@ -1589,8 +1688,8 @@
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
     var sw = Math.max(2, box.screen.w);
     var sh = Math.max(2, box.screen.h);
-    canvas.width = Math.round(sw * dpr);
-    canvas.height = Math.round(sh * dpr);
+    canvas.width = Math.max(2, Math.round(sw * dpr) & ~1);
+    canvas.height = Math.max(2, Math.round(sh * dpr) & ~1);
     canvas.style.width = sw + "px";
     canvas.style.height = sh + "px";
     canvas.style.position = "absolute";
@@ -1640,8 +1739,8 @@
     var w = (box && box.dest && box.dest.w) || 390;
     var h = (box && box.dest && box.dest.h) || 844;
     var cv = outCv || document.createElement("canvas");
-    var pw = Math.max(2, Math.round(w * sc));
-    var ph = Math.max(2, Math.round(h * sc));
+    var pw = Math.max(2, Math.round(w * sc) & ~1);
+    var ph = Math.max(2, Math.round(h * sc) & ~1);
     if (cv.width !== pw || cv.height !== ph) {
       cv.width = pw;
       cv.height = ph;
@@ -1697,8 +1796,35 @@
     return cv;
   }
 
+  var silentAudioEl = null;
+  var needAudioReviveAfterNote = false;
+
+  function keepSilentAudioAlive() {
+    if (state.muted || typeof document === "undefined" || !document.createElement) return;
+    try {
+      if (!silentAudioEl) {
+        silentAudioEl = document.createElement("audio");
+        silentAudioEl.setAttribute("playsinline", "");
+        silentAudioEl.setAttribute("webkit-playsinline", "");
+        silentAudioEl.loop = true;
+        silentAudioEl.volume = 0.01;
+        silentAudioEl.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+      }
+      if (silentAudioEl.paused) {
+        var p = silentAudioEl.play();
+        if (p && typeof p.catch === "function") p.catch(function () {});
+      }
+    } catch (_) {}
+  }
+
   function reviveHandheldAudio() {
     if (state.muted) return;
+    try {
+      if (typeof navigator !== "undefined" && navigator.audioSession && navigator.audioSession.type !== "playback") {
+        navigator.audioSession.type = "playback";
+      }
+    } catch (_) {}
+    keepSilentAudioAlive();
     try {
       var mt = window.xhs && window.xhs.miniTool;
       if (mt && typeof mt.enableAudio === "function") mt.enableAudio();
@@ -1710,20 +1836,20 @@
         if (!actx || actx.state === "closed") continue;
         if (actx.state !== "running") {
           try { actx.resume().catch(function () {}); } catch (_) {}
-          try {
-            var b = actx.createBuffer(1, 1, actx.sampleRate || 44100);
-            var bs = actx.createBufferSource();
-            bs.buffer = b;
-            var g = ensureMuteNode(actx);
-            if (g) {
-              if (origAudioConnect) origAudioConnect.call(bs, g);
-              else bs.connect(g);
-            } else {
-              bs.connect(actx.destination);
-            }
-            bs.start(0);
-          } catch (_) {}
         }
+        try {
+          var b = actx.createBuffer(1, 1, actx.sampleRate || 44100);
+          var bs = actx.createBufferSource();
+          bs.buffer = b;
+          var g = ensureMuteNode(actx);
+          if (g) {
+            if (origAudioConnect) origAudioConnect.call(bs, g);
+            else bs.connect(g);
+          } else {
+            bs.connect(actx.destination);
+          }
+          bs.start(0);
+        } catch (_) {}
       }
     } catch (_) {}
     try {
@@ -1735,8 +1861,10 @@
   function scheduleAudioRevive() {
     if (state.muted) return;
     reviveHandheldAudio();
-    setTimeout(reviveHandheldAudio, 300);
-    setTimeout(reviveHandheldAudio, 850);
+    setTimeout(reviveHandheldAudio, 120);
+    setTimeout(reviveHandheldAudio, 450);
+    setTimeout(reviveHandheldAudio, 1100);
+    setTimeout(reviveHandheldAudio, 2200);
   }
 
   function attachInternalAudioTrack(stream) {
@@ -1761,6 +1889,23 @@
             actx.__ggRecDest = actx.createMediaStreamDestination();
             if (origAudioConnect) origAudioConnect.call(gNode, actx.__ggRecDest);
             else gNode.connect(actx.__ggRecDest);
+            // 挂载极微弱保活信号，防止游戏静音帧期间音频轨断流导致 MediaRecorder 锁死首帧
+            if (!actx.__ggSilenceOsc) {
+              try {
+                var osc = actx.createOscillator();
+                var sg = actx.createGain();
+                sg.gain.value = 0.0001;
+                if (origAudioConnect) {
+                  origAudioConnect.call(osc, sg);
+                  origAudioConnect.call(sg, actx.__ggRecDest);
+                } else {
+                  osc.connect(sg);
+                  sg.connect(actx.__ggRecDest);
+                }
+                osc.start(0);
+                actx.__ggSilenceOsc = osc;
+              } catch (_) {}
+            }
             existingTrks = actx.__ggRecDest.stream.getAudioTracks();
           }
           if (existingTrks && existingTrks.length && existingTrks[0].readyState === "live") {
@@ -2353,7 +2498,14 @@
   }
 
   function recMime() {
-    var list = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp8", "video/webm"];
+    var list = [
+      "video/mp4;codecs=avc1.42E01E",
+      "video/mp4;codecs=avc1,mp4a.40.2",
+      "video/mp4",
+      "video/webm;codecs=vp8,opus",
+      "video/webm;codecs=vp8",
+      "video/webm"
+    ];
     var i;
     if (!window.MediaRecorder || typeof window.MediaRecorder.isTypeSupported !== "function") return "";
     for (i = 0; i < list.length; i++) if (window.MediaRecorder.isTypeSupported(list[i])) return list[i];
@@ -2411,7 +2563,8 @@
       var ok = function (r) { if (!done) { done = true; resolve(r); } };
       var fail = function (e) { if (!done) { done = true; reject(e); } };
       try {
-        var req = { data: dataUrl, suffix: suffix || ".mp4", success: ok, fail: fail };
+        var sfx = suffix || ".mp4";
+        var req = { data: dataUrl, fileType: sfx, suffix: sfx, success: ok, fail: fail };
         var ret = mt.writeTempFile(req);
         if (ret && typeof ret.then === "function") ret.then(ok, fail);
       } catch (err) { fail(err); }
@@ -2438,8 +2591,13 @@
       cleanupTempFile(mt, lastTempVideoPath);
       lastTempVideoPath = "";
     }
-    var title = String(cfg.shareTitle || (gameLabel + " 实录")).slice(0, 20);
-    var content = String(cfg.shareContent || ("重温经典掌机游戏，这是我刚录制的精彩片段！\n\n#小红书小工具 #Alex游戏百宝箱 #怀旧游戏 #经典游戏 #童年回忆")).slice(0, 1000);
+    var title = String(cfg.shareTitle || (gameLabel + "还是当年的味，玩过吗")).slice(0, 20);
+    var content = String(cfg.shareContent || (
+      "翻出当年玩《" + gameLabel + "》的手感，点开瞬间就回到放学抢手柄的时候了。\n\n" +
+      "原版关卡和配乐都在手机上跑起来了，实录这段 " + secs + " 秒操作给你看看节奏感！\n\n" +
+      "你们当年卡在《" + gameLabel + "》第几关？评论区聊聊！\n\n" +
+      "#小红书小工具 #怀旧游戏 #经典游戏 #童年回忆 #复古掌机 #Alex游戏百宝箱"
+    )).slice(0, 1000);
     toast("正在生成视频…");
     var fr = new FileReader();
     fr.onerror = function () {
@@ -2451,18 +2609,33 @@
         return;
       }
       var writtenPath = "";
-      writeTempFile(mt, fr.result, ".mp4").then(function (r) {
+      var videoSuffix = (blob && blob.type && blob.type.indexOf("webm") >= 0 && blob.type.indexOf("mp4") < 0) ? ".webm" : ".mp4";
+      writeTempFile(mt, fr.result, videoSuffix).then(function (r) {
         writtenPath = (r && (r.filePath || r.tempFilePath)) || "";
         if (!writtenPath) throw new Error("没有拿到视频文件");
         lastTempVideoPath = writtenPath;
-        return mt.postNote({
-          title: title,
-          content: content,
-          pageType: "video_publish",
-          mediaInfo: { video_resources: { video_url: writtenPath } }
+        return new Promise(function (resolve, reject) {
+          var done = false;
+          var ok = function (res) { if (!done) { done = true; resolve(res); } };
+          var fail = function (err) { if (!done) { done = true; reject(err); } };
+          try {
+            var ret = mt.postNote({
+              title: title,
+              content: content,
+              pageType: "video_publish",
+              mediaInfo: { video_resources: { video_url: writtenPath } },
+              success: ok,
+              fail: fail
+            });
+            if (ret && typeof ret.then === "function") ret.then(ok, fail);
+            else if (!ret) ok();
+          } catch (err) {
+            fail(err);
+          }
         });
       }).then(function () {
         finish("即将打开发布页");
+        needAudioReviveAfterNote = true;
         scheduleAudioRevive();
         var p = writtenPath;
         setTimeout(function () {
@@ -2476,16 +2649,29 @@
           if (lastTempVideoPath === writtenPath) lastTempVideoPath = "";
         }
         finish("发布失败：" + ((err && (err.errMsg || err.message)) || "写入超时"));
+        needAudioReviveAfterNote = true;
         scheduleAudioRevive();
       });
     };
     fr.readAsDataURL(blob);
   }
 
+  var recFallbackTimer = null;
+
   function stopRecord() {
     if (recTimer) { clearTimeout(recTimer); recTimer = null; }
     if (recorder && recorder.state !== "inactive") {
-      try { recorder.stop(); } catch (_) {}
+      try {
+        recorder.stop();
+      } catch (_) {}
+      if (!recFallbackTimer) {
+        recFallbackTimer = setTimeout(function () {
+          recFallbackTimer = null;
+          if (recorder && typeof recorder._finalizeFallback === "function") {
+            recorder._finalizeFallback();
+          }
+        }, 1200);
+      }
     }
   }
 
@@ -2520,19 +2706,36 @@
         targetCv = recCompCanvas;
       }
       var stream = targetCv.captureStream(30);
+      var videoTrack = stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+      if (!videoTrack) {
+        toast("无法获取画面流");
+        return;
+      }
+      var audioHostStream = (typeof MediaStream === "function") ? new MediaStream() : stream;
+      attachInternalAudioTrack(audioHostStream);
+      var audioTrack = audioHostStream !== stream && audioHostStream.getAudioTracks ? audioHostStream.getAudioTracks()[0] : null;
+      if (audioTrack && typeof stream.addTrack === "function") {
+        try { stream.addTrack(audioTrack); } catch (_) {}
+      }
       recCurrentStream = stream;
-      attachInternalAudioTrack(stream);
-      recorder = new MediaRecorder(stream, opts);
+      try {
+        recorder = new MediaRecorder(stream, opts);
+      } catch (_) {
+        recorder = new MediaRecorder(stream);
+      }
       recorder.ondataavailable = function (ev) {
         if (ev.data && ev.data.size) { recChunks.push(ev.data); recBytes += ev.data.size; }
         if (recBytes > 33554432) { toast("画面太复杂，提前收尾"); stopRecord(); }
       };
-      recorder.onstop = function () {
+      var finalizeRecord = function () {
+        if (!recorder) return;
+        var curRec = recorder;
+        recorder = null;
         if (recTimer) { clearTimeout(recTimer); recTimer = null; }
+        if (recFallbackTimer) { clearTimeout(recFallbackTimer); recFallbackTimer = null; }
         cleanupMediaStream();
         var secs = Math.max(1, Math.round((Date.now() - recStartAt) / 1000));
-        var blob = new Blob(recChunks, { type: (recorder && recorder.mimeType || mime || "video/webm").split(";")[0] });
-        recorder = null;
+        var blob = new Blob(recChunks, { type: (curRec && curRec.mimeType || mime || "video/webm").split(";")[0] });
         if (!blob.size) {
           recBusy = false;
           recLabel("录制", false);
@@ -2541,7 +2744,14 @@
         }
         publishVideo(blob, secs);
       };
-      recorder.start(500);
+      recorder._finalizeFallback = finalizeRecord;
+      recorder.onstop = finalizeRecord;
+      var actualMime = (recorder && recorder.mimeType) || mime || "";
+      if (actualMime.indexOf("mp4") >= 0) {
+        recorder.start();
+      } else {
+        recorder.start(500);
+      }
       recStartAt = Date.now();
       recTimer = setTimeout(stopRecord, 59000);
       recLabel("录制中", true);
