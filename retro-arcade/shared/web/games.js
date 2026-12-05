@@ -62,10 +62,10 @@ window.WEB_GAMES = [
   },
   {
     "id": "bare-knuckle2-md",
-    "title": "索马里：冒险家",
+    "title": "怒之铁拳2",
     "platform": "MD",
     "category": "console",
-    "desc": "索马里：冒险家 · MD",
+    "desc": "怒之铁拳2 · MD",
     "multiplayer": true
   },
   {
@@ -494,10 +494,10 @@ window.WEB_GAMES = [
   },
   {
     "id": "gekitotsu-yonku-nes",
-    "title": "忍者神龟 3",
+    "title": "激斗四驱车",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "忍者神龟 3 · FC/NES",
+    "desc": "激斗四驱车 · FC/NES",
     "multiplayer": true
   },
   {
@@ -783,10 +783,10 @@ window.WEB_GAMES = [
   },
   {
     "id": "mario-16-nes",
-    "title": "超级马里奥兄弟3Mix",
+    "title": "超级马里奥16",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "超级马里奥兄弟3Mix · FC/NES"
+    "desc": "超级马里奥16 · FC/NES"
   },
   {
     "id": "mario-advance1-gba",
@@ -1704,10 +1704,10 @@ window.WEB_GAMES = [
   },
   {
     "id": "yuyu-hakusho-md",
-    "title": "索马里：冒险家",
+    "title": "幽游白书魔强统一战",
     "platform": "MD",
     "category": "console",
-    "desc": "索马里：冒险家 · MD",
+    "desc": "幽游白书魔强统一战 · MD",
     "multiplayer": true
   },
   {
