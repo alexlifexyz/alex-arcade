@@ -39,9 +39,9 @@
   var rawButtonsP2 = { up: false, down: false, left: false, right: false, a: false, b: false, turboA: false, turboB: false, select: false, start: false };
   var holdBufferP2 = { a: 0, b: 0, select: 0, start: 0 };
 
-  // 通关攻略状态（默认关闭，随时可关回原版）
+  // 通关攻略状态（默认开启 9 命续航，支持双人）
   var guideState = {
-    reserveLives: false,
+    reserveLives: true,
     armorShield: false,
     laserGear: false,
     rapidFire: false,
@@ -55,10 +55,12 @@
     if (!nes || !nes.cpu || !nes.cpu.mem) return;
     var mem = nes.cpu.mem;
     var lives = mem[0x0028];
-    if (lives < 1 || lives > 9) return;
-    if (guideState.reserveLives && lives < 9) {
-      mem[0x0028] = 9;
+    var livesP2 = mem[0x0029];
+    if (guideState.reserveLives) {
+      if (lives >= 1 && lives < 9) mem[0x0028] = 9;
+      if (livesP2 >= 1 && livesP2 < 9) mem[0x0029] = 9;
     }
+    if (lives < 1 || lives > 9) return;
     if (guideState.armorShield) {
       mem[0x0680] = 120;
       prevShieldOn = true;
