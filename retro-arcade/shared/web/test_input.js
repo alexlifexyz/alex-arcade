@@ -405,4 +405,36 @@ test('Gamepad 过滤幽灵 HID 设备、支持 HAT 轴十字键与 1P/2P 切换�
   assert.ok(h.bridge.log.some((c) => c.player === 2 && c.id === 'b' && c.pressed), '单柄切 2P 后应触发 player 2');
 });
 
+test('单人游戏禁止 2P 手柄透传（防串控 1P）与无按键轴设备过滤', () => {
+  const h = harness(PAD_TWO);
+  h.bridge.setSupportsP2(false);
+  const axisOnlyPhantom = { id: 'Touchpad-Gyro', connected: true, buttons: [], axes: [0.5, -0.5] };
+  const p1 = {
+    id: 'Pad-1P',
+    connected: true,
+    buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })),
+    axes: [0, 0]
+  };
+  const p2 = {
+    id: 'Pad-2P',
+    connected: true,
+    buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })),
+    axes: [0, 0]
+  };
+  const gp = GP.createGamepad({
+    bridge: h.bridge,
+    keymap: h.bridge.getKeymap(),
+    getGamepads: () => [axisOnlyPhantom, p1, p2],
+    isSecure: true
+  });
+  p1.buttons[1].pressed = true;
+  p2.buttons[0].pressed = true;
+  gp.poll();
+  assert.strictEqual(gp.status().count, 2, '无按键纯轴设备不应抢占手柄槽位');
+  assert.strictEqual(gp.status().p1.id, 'Pad-1P');
+  assert.strictEqual(gp.status().p2.id, 'Pad-2P');
+  assert.strictEqual(h.bridge.log.filter((c) => c.player === 2).length, 0, 'supportsP2=false 时不得下发 2P 输入');
+  assert.strictEqual(h.bridge.log.filter((c) => c.player === 1).length, 1, '1P 输入正常且不被 2P 串控');
+});
+
 console.log('\n输入桥 / 虚拟键 / 手柄：' + passed + ' 组断言全部 PASS');

@@ -238,7 +238,8 @@ window.WEB_GAMES = [
     "title": "魂斗罗力量",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "魂斗罗力量 · FC/NES"
+    "desc": "魂斗罗力量 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "contra-hc-cn-md",
@@ -434,7 +435,8 @@ window.WEB_GAMES = [
     "title": "赛艇决战",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "赛艇决战 · FC/NES"
+    "desc": "赛艇决战 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "ffta-gba",
@@ -448,7 +450,8 @@ window.WEB_GAMES = [
     "title": "空中魂斗罗",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "空中魂斗罗 · FC/NES"
+    "desc": "空中魂斗罗 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "fire-emblem-blazing-gba",
@@ -533,7 +536,8 @@ window.WEB_GAMES = [
     "title": "古巴战士",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "古巴战士 · FC/NES"
+    "desc": "古巴战士 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "gun-nac-nes",
@@ -619,21 +623,24 @@ window.WEB_GAMES = [
     "title": "怒",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "怒 · FC/NES"
+    "desc": "怒 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "ikari2-nes",
     "title": "怒 2 胜利之路",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "怒 2 胜利之路 · FC/NES"
+    "desc": "怒 2 胜利之路 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "ikari3-nes",
     "title": "怒 3 营救",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "怒 3 营救 · FC/NES"
+    "desc": "怒 3 营救 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "inthunt-cps1",
@@ -982,7 +989,8 @@ window.WEB_GAMES = [
     "title": "口袋里的魔鬼",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "口袋里的魔鬼 · FC/NES"
+    "desc": "口袋里的魔鬼 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "mslug-gba",
@@ -1024,7 +1032,8 @@ window.WEB_GAMES = [
     "title": "热血篮球",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "热血篮球 · FC/NES"
+    "desc": "热血篮球 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "nekketsu-dodgeball-nes",
@@ -1047,7 +1056,8 @@ window.WEB_GAMES = [
     "title": "热血格斗双虎版",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "热血格斗双虎版 · FC/NES"
+    "desc": "热血格斗双虎版 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "nekketsu-soccer-nes",
@@ -1298,7 +1308,8 @@ window.WEB_GAMES = [
     "title": "街头霸王12人FC版",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "街头霸王12人FC版 · FC/NES"
+    "desc": "街头霸王12人FC版 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "sf2ce-cps1",
@@ -1592,7 +1603,8 @@ window.WEB_GAMES = [
     "title": "忍者神龟 2",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "忍者神龟 2 · FC/NES"
+    "desc": "忍者神龟 2 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "tmnt3-nes",
@@ -1663,7 +1675,8 @@ window.WEB_GAMES = [
     "title": "科乐美世界2",
     "platform": "FC/NES",
     "category": "console",
-    "desc": "科乐美世界2 · FC/NES"
+    "desc": "科乐美世界2 · FC/NES",
+    "multiplayer": true
   },
   {
     "id": "wario-land4-gba",

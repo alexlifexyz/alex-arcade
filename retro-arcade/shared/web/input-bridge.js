@@ -50,10 +50,12 @@
     var clearTimer = opts.clearTimeout || function (id) { return clearTimeout(id); };
     var held = {}; // key: norm + '@' + player -> { since, pendingRelease, entry, norm, player }
     var log = [];  // 下发记录，供测试与页面诊断
+    var supportsP2 = opts.supportsP2 !== false;
 
     function send(entry, pressed, player) {
       if (!core || typeof core.setButton !== 'function') return false;
       var p = player || 1;
+      if (p === 2 && !supportsP2) return false;
       try {
         core.setButton(entry.rawId, !!pressed, p);
         log.push({ id: entry.rawId, pressed: !!pressed, player: p, t: now() });
@@ -66,6 +68,7 @@
 
     function press(normOrRaw, player) {
       var p = player || 1;
+      if (p === 2 && !supportsP2) return false;
       var norm = normalizeId(normOrRaw);
       var entry = keymap.map[norm];
       if (!entry) return false;
@@ -161,6 +164,11 @@
       attach: attach,
       setCore: function (c) { core = c; },
       setPad: function (p) { releaseAll(); keymap = buildKeymap(p); },
+      setSupportsP2: function (v) {
+        supportsP2 = !!v;
+        if (!supportsP2) releaseAll(2);
+      },
+      getSupportsP2: function () { return supportsP2; },
       getKeymap: function () { return keymap; },
       getCore: function () { return core; }
     };

@@ -72,7 +72,7 @@
       if (!pad || pad.connected === false) return false;
       var btnLen = pad.buttons ? pad.buttons.length : 0;
       var axisLen = pad.axes ? pad.axes.length : 0;
-      return btnLen >= 4 || axisLen >= 2;
+      return btnLen >= 4 || (btnLen >= 2 && axisLen >= 2);
     }
 
     function buttonPressed(pad, idx) {

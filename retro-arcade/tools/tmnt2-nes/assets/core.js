@@ -207,6 +207,15 @@
     select: false,
     start: false
   };
+  const rawButtonsP2 = {
+    up: false, down: false, left: false, right: false,
+    a: false, b: false, sp: false, ab: false, jump: false,
+    select: false, start: false
+  };
+  let startHoldFramesP2 = 0;
+  let selectHoldFramesP2 = 0;
+  let aHoldFramesP2 = 0;
+  let bHoldFramesP2 = 0;
 
   // 胶囊功能键定义
   const CAPSULES = [
@@ -492,6 +501,27 @@
       setBtn(NES_BTN.select, p1Select);
       setBtn(NES_BTN.start, p1Start);
 
+      const p2Start = rawButtonsP2.start || startHoldFramesP2 > 0;
+      const p2Select = rawButtonsP2.select || selectHoldFramesP2 > 0;
+      const p2A = rawButtonsP2.jump || aHoldFramesP2 > 0 || rawButtonsP2.ab;
+      const p2B = rawButtonsP2.b || bHoldFramesP2 > 0 || (rawButtonsP2.sp && (turboTimer % 4 < 2)) || rawButtonsP2.ab;
+      if (startHoldFramesP2 > 0) startHoldFramesP2--;
+      if (selectHoldFramesP2 > 0) selectHoldFramesP2--;
+      if (aHoldFramesP2 > 0) aHoldFramesP2--;
+      if (bHoldFramesP2 > 0) bHoldFramesP2--;
+      const setBtn2 = (btn, isDown) => {
+        if (isDown) nes.buttonDown(2, btn);
+        else nes.buttonUp(2, btn);
+      };
+      setBtn2(NES_BTN.up, rawButtonsP2.up);
+      setBtn2(NES_BTN.down, rawButtonsP2.down);
+      setBtn2(NES_BTN.left, rawButtonsP2.left);
+      setBtn2(NES_BTN.right, rawButtonsP2.right);
+      setBtn2(NES_BTN.a, p2A);
+      setBtn2(NES_BTN.b, p2B);
+      setBtn2(NES_BTN.select, p2Select);
+      setBtn2(NES_BTN.start, p2Start);
+
       // 进阶通关笔记常驻内存守护 (仅守护 1P 角色，严禁修改敌人血量)
       if (nes && nes.cpu && nes.cpu.mem) {
         const mem = nes.cpu.mem;
@@ -520,9 +550,34 @@
       }
     },
 
-    setButton: function (btn, pressed) {
+    setButton: function (btn, pressed, player) {
       if (!btn) return;
+      const isP2 = (player === 2 || String(btn).startsWith("p2_"));
       const b = String(btn).toLowerCase().replace(/^btn-/, "").replace(/^p[12]_/, "");
+      if (isP2) {
+        if (b === "up") rawButtonsP2.up = !!pressed;
+        else if (b === "down") rawButtonsP2.down = !!pressed;
+        else if (b === "left") rawButtonsP2.left = !!pressed;
+        else if (b === "right") rawButtonsP2.right = !!pressed;
+        else if (b === "start") {
+          rawButtonsP2.start = !!pressed;
+          if (pressed) startHoldFramesP2 = 10;
+        } else if (b === "select") {
+          rawButtonsP2.select = !!pressed;
+          if (pressed) selectHoldFramesP2 = 8;
+        } else if (b === "b" || b === "jump") {
+          rawButtonsP2.jump = !!pressed;
+          if (pressed) aHoldFramesP2 = 8;
+        } else if (b === "a" || b === "attack") {
+          rawButtonsP2.b = !!pressed;
+          if (pressed) bHoldFramesP2 = 8;
+        } else if (b === "y" || b === "sp" || b === "turbo") {
+          rawButtonsP2.sp = !!pressed;
+        } else if (b === "x" || b === "special" || b === "ab") {
+          rawButtonsP2.ab = !!pressed;
+        }
+        return;
+      }
 
       if (b === "up") rawButtons.up = !!pressed;
       else if (b === "down") rawButtons.down = !!pressed;

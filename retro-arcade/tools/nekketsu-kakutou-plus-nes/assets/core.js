@@ -58,6 +58,12 @@
     select: false,
     start: false
   };
+  var rawButtonsP2 = {
+    up: false, down: false, left: false, right: false,
+    a: false, b: false, x: false, y: false,
+    select: false, start: false
+  };
+  var holdBufferP2 = { select: 0, start: 0, a: 0, b: 0, y: 0 };
 
   // 状态机驱动的一键二段连招系统（实时监控 0x049E 动作帧与 0x0473 垂直速度）
   // X: 0.15s 凌空飞踢 (0xEA) -> 落地 0xcd 瞬间零误差接旋转滚球 (0xD4)，按住 X 落地连滚
@@ -674,6 +680,29 @@
     setCtrl(NES_BTN.start, startDown);
     setCtrl(NES_BTN.select, selectDown);
 
+    var setCtrl2 = function(idx, down) {
+      if (down) nes.buttonDown(2, idx);
+      else nes.buttonUp(2, idx);
+    };
+    var p2Punch = rawButtonsP2.a || holdBufferP2.a > 0;
+    var p2Kick = rawButtonsP2.y || holdBufferP2.y > 0;
+    var p2Jump = rawButtonsP2.b || holdBufferP2.b > 0 || rawButtonsP2.x;
+    var p2Start = rawButtonsP2.start || holdBufferP2.start > 0;
+    var p2Select = rawButtonsP2.select || holdBufferP2.select > 0;
+    if (holdBufferP2.a > 0) holdBufferP2.a--;
+    if (holdBufferP2.y > 0) holdBufferP2.y--;
+    if (holdBufferP2.b > 0) holdBufferP2.b--;
+    if (holdBufferP2.start > 0) holdBufferP2.start--;
+    if (holdBufferP2.select > 0) holdBufferP2.select--;
+    setCtrl2(NES_BTN.up, rawButtonsP2.up);
+    setCtrl2(NES_BTN.down, rawButtonsP2.down);
+    setCtrl2(NES_BTN.left, rawButtonsP2.left);
+    setCtrl2(NES_BTN.right, rawButtonsP2.right);
+    setCtrl2(NES_BTN.a, p2Punch || p2Jump);
+    setCtrl2(NES_BTN.b, p2Kick || p2Jump);
+    setCtrl2(NES_BTN.start, p2Start);
+    setCtrl2(NES_BTN.select, p2Select);
+
     applyCheats();
     nes.frame();
   }
@@ -786,10 +815,16 @@
       stepOneGameFrame();
     },
 
-    setButton: function(btnId, pressed) {
-      var norm = String(btnId || "").toLowerCase().replace(/^btn-/, "");
+    setButton: function(btnId, pressed, player) {
+      var isP2 = (player === 2 || String(btnId || "").startsWith("p2_"));
+      var norm = String(btnId || "").toLowerCase().replace(/^btn-/, "").replace(/^p[12]_/, "");
       var isDown = !!pressed;
       if (isDown && !isMute) activateAudio();
+      if (isP2) {
+        if (rawButtonsP2.hasOwnProperty(norm)) rawButtonsP2[norm] = isDown;
+        if (isDown && holdBufferP2.hasOwnProperty(norm)) holdBufferP2[norm] = (norm === "start" || norm === "select") ? 8 : 5;
+        return;
+      }
 
       if (rawButtons.hasOwnProperty(norm)) {
         rawButtons[norm] = isDown;

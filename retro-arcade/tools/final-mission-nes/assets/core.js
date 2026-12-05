@@ -361,38 +361,44 @@
     }
   }
 
-  function setButton(btnId, pressed) {
+  function setButton(btnId, pressed, player) {
     if (!btnId) return;
     activateAudio();
-    var norm = String(btnId).toLowerCase().replace(/^btn-/, "");
+    var isP2 = (player === 2 || String(btnId).startsWith("p2_"));
+    var port = isP2 ? 2 : 1;
+    var norm = String(btnId).toLowerCase().replace(/^btn-/, "").replace(/^p[12]_/, "");
     var isDown = !!pressed;
 
     if (norm === "start") {
-      rawButtons.start = isDown;
-      if (isDown) holdBuffer.start = 8;
+      if (!isP2) {
+        rawButtons.start = isDown;
+        if (isDown) holdBuffer.start = 8;
+      }
       if (nes) {
-        if (isDown) nes.buttonDown(1, NES_BTN.start);
-        else if (holdBuffer.start === 0) nes.buttonUp(1, NES_BTN.start);
+        if (isDown) nes.buttonDown(port, NES_BTN.start);
+        else if (isP2 || holdBuffer.start === 0) nes.buttonUp(port, NES_BTN.start);
       }
       return;
     }
 
     if (norm === "select") {
-      rawButtons.select = isDown;
-      if (isDown) holdBuffer.select = 8;
+      if (!isP2) {
+        rawButtons.select = isDown;
+        if (isDown) holdBuffer.select = 8;
+      }
       if (nes) {
-        if (isDown) nes.buttonDown(1, NES_BTN.select);
-        else if (holdBuffer.select === 0) nes.buttonUp(1, NES_BTN.select);
+        if (isDown) nes.buttonDown(port, NES_BTN.select);
+        else if (isP2 || holdBuffer.select === 0) nes.buttonUp(port, NES_BTN.select);
       }
       return;
     }
 
     var code = NES_BTN[norm];
     if (code !== undefined) {
-      if (norm in rawButtons) rawButtons[norm] = isDown;
+      if (!isP2 && (norm in rawButtons)) rawButtons[norm] = isDown;
       if (nes) {
-        if (isDown) nes.buttonDown(1, code);
-        else nes.buttonUp(1, code);
+        if (isDown) nes.buttonDown(port, code);
+        else nes.buttonUp(port, code);
       }
     }
   }

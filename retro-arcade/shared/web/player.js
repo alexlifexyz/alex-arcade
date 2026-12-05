@@ -909,7 +909,7 @@
       '  activateAudio=' + (typeof core.activateAudio));
 
     var B = window.WEB_INPUT_BRIDGE;
-    bridge = B.createBridge({ core: core, pad: core.pad });
+    bridge = B.createBridge({ core: core, pad: core.pad, supportsP2: !!(game && game.multiplayer) });
     bridge.attach(window, document, frame);
     window.WEB_PLAYER.bridge = bridge;
     tracker = VK.createTracker(bridge);
@@ -947,11 +947,20 @@
     window.WEB_PLAYER.managesGamepad = true;
     try {
       var cw = frame && frame.contentWindow;
-      if (cw && cw.Navigator && cw.Navigator.prototype) {
-        Object.defineProperty(cw.Navigator.prototype, 'getGamepads', {
-          configurable: true,
-          value: function () { return []; }
-        });
+      if (cw) {
+        cw.__WEB_PLAYER_MANAGES_GAMEPAD = true;
+        if (cw.Navigator && cw.Navigator.prototype) {
+          Object.defineProperty(cw.Navigator.prototype, 'getGamepads', {
+            configurable: true,
+            value: function () { return []; }
+          });
+        }
+        if (cw.navigator) {
+          Object.defineProperty(cw.navigator, 'getGamepads', {
+            configurable: true,
+            value: function () { return []; }
+          });
+        }
       }
     } catch (_) {}
     var GP = window.WEB_GAMEPAD;

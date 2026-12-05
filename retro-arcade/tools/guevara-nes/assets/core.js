@@ -36,6 +36,8 @@
     a: false, b: false, select: false, start: false
   };
   var holdBuffer = { start: 0, select: 0 };
+  var rawButtonsP2 = { up: false, down: false, left: false, right: false, a: false, b: false, turboA: false, turboB: false, select: false, start: false };
+  var holdBufferP2 = { a: 0, b: 0, select: 0, start: 0 };
 
   // 通关攻略状态（默认关闭，随时可关回原版）
   var guideState = {
@@ -311,6 +313,26 @@
         if (down) nes.buttonDown(1, idx);
         else nes.buttonUp(1, idx);
       };
+      var setBtn2 = function (idx, down) {
+        if (down) nes.buttonDown(2, idx);
+        else nes.buttonUp(2, idx);
+      };
+      setBtn2(NES_BTN.up, rawButtonsP2.up);
+      setBtn2(NES_BTN.down, rawButtonsP2.down);
+      setBtn2(NES_BTN.left, rawButtonsP2.left);
+      setBtn2(NES_BTN.right, rawButtonsP2.right);
+      var aDownP2 = rawButtonsP2.a || rawButtonsP2.turboA || holdBufferP2.a > 0;
+      var bDownP2 = rawButtonsP2.b || rawButtonsP2.turboB || holdBufferP2.b > 0;
+      var selDownP2 = rawButtonsP2.select || holdBufferP2.select > 0;
+      var stDownP2 = rawButtonsP2.start || holdBufferP2.start > 0;
+      if (holdBufferP2.a > 0) holdBufferP2.a--;
+      if (holdBufferP2.b > 0) holdBufferP2.b--;
+      if (holdBufferP2.select > 0) holdBufferP2.select--;
+      if (holdBufferP2.start > 0) holdBufferP2.start--;
+      setBtn2(NES_BTN.a, aDownP2);
+      setBtn2(NES_BTN.b, bDownP2);
+      setBtn2(NES_BTN.select, selDownP2);
+      setBtn2(NES_BTN.start, stDownP2);
 
       setBtn(NES_BTN.up, rawButtons.up);
       setBtn(NES_BTN.down, rawButtons.down);
@@ -344,15 +366,18 @@
       if (accumulator >= FRAME_MS) accumulator = 0;
     },
 
-    setButton: function (btnId, pressed) {
-      var norm = String(btnId || "").toLowerCase().replace(/^btn-/, "");
+    setButton: function (btnId, pressed, player) {
+      var isP2 = (player === 2 || String(btnId || "").startsWith("p2_"));
+      var tgtButtons = isP2 ? rawButtonsP2 : rawButtons;
+      var tgtHold = isP2 ? holdBufferP2 : holdBuffer;
+      var norm = String(btnId || "").toLowerCase().replace(/^btn-/, "").replace(/^p[12]_/, "");
       var down = !!pressed;
       if (norm === "x") norm = "a";
       if (norm === "y") norm = "b";
-      if (rawButtons.hasOwnProperty(norm)) {
-        rawButtons[norm] = down;
+      if (tgtButtons.hasOwnProperty(norm)) {
+        tgtButtons[norm] = down;
         if (down && (norm === "start" || norm === "select")) {
-          holdBuffer[norm] = 8;
+          tgtHold[norm] = 8;
         }
       }
       if (down && !isMute) activateAudio();
