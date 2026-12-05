@@ -54,13 +54,13 @@
   function applyGuideStep() {
     if (!nes || !nes.cpu || !nes.cpu.mem) return;
     var mem = nes.cpu.mem;
-    var lives = mem[0x0028];
-    var livesP2 = mem[0x0029];
+    var lives = mem[0x05C0];
+    var livesP2 = mem[0x05C1];
     if (guideState.reserveLives) {
-      if (lives >= 1 && lives < 9) mem[0x0028] = 9;
-      if (livesP2 >= 1 && livesP2 < 9) mem[0x0029] = 9;
+      if (lives !== 0xFF && lives < 9) mem[0x05C0] = 9;
+      if (livesP2 !== 0xFF && livesP2 < 9) mem[0x05C1] = 9;
     }
-    if (lives < 1 || lives > 9) return;
+    if (lives === 0xFF) return;
     if (guideState.armorShield) {
       mem[0x0680] = 120;
       prevShieldOn = true;
